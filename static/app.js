@@ -716,7 +716,6 @@ el("returnCurrentButton").addEventListener("click", () => showCurrentImage());
 el("toggleOrgButton").addEventListener("click", toggleOrgImage);
 el("zoomToggleOrgButton").addEventListener("click", toggleOrgImage);
 el("gridPreviewToggleOrgButton").addEventListener("click", toggleOrgImage);
-el("closeGridPreviewButton").addEventListener("click", closeGridPreview);
 el("zoomButton").addEventListener("click", () => {
   if (!el("zoomImage").src) return;
   resetZoom();
@@ -829,6 +828,8 @@ window.addEventListener("beforeunload", (event) => {
 
 /* ── Grid View Logic ── */
 
+const ANIMAL_SIDEBAR_COLLAPSED_KEY = "animalAssistant.animalSidebarCollapsed";
+
 const gridState = {
   currentAnimal: null,
   currentPage: 0,
@@ -839,7 +840,46 @@ const gridState = {
   previewRow: null,
   previewVariant: "inf",
   previewCacheKey: 0,
+  sidebarCollapsed: false,
 };
+
+function readAnimalSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem(ANIMAL_SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setAnimalSidebarCollapsed(collapsed, { persist = true } = {}) {
+  const isCollapsed = Boolean(collapsed);
+  gridState.sidebarCollapsed = isCollapsed;
+  el("gridMode").classList.toggle("sidebar-collapsed", isCollapsed);
+  const button = el("toggleAnimalSidebarButton");
+  if (button) {
+    button.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+    const label = isCollapsed ? "動物バーを開く" : "動物バーを閉じる";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    if (isCollapsed) {
+      button.innerHTML = '<span aria-hidden="true">▶</span><span class="animal-sidebar-toggle-label">動物</span>';
+    } else {
+      button.textContent = "◀";
+    }
+  }
+  if (persist) {
+    try {
+      window.localStorage.setItem(ANIMAL_SIDEBAR_COLLAPSED_KEY, isCollapsed ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+el("toggleAnimalSidebarButton").addEventListener("click", () => {
+  setAnimalSidebarCollapsed(!gridState.sidebarCollapsed);
+});
+setAnimalSidebarCollapsed(readAnimalSidebarCollapsed(), { persist: false });
 
 function switchMode(mode) {
   const isSingle = mode === "single";
@@ -883,7 +923,7 @@ async function loadAnimalSidebar() {
 }
 
 function renderAnimalSidebar(animals) {
-  const sidebar = el("animalSidebar");
+  const sidebar = el("animalSidebarList");
   sidebar.replaceChildren();
   animals.forEach((animal) => {
     const button = document.createElement("button");
@@ -1013,7 +1053,9 @@ async function loadGrid(animalName, page) {
       : null;
     if (activePreview) {
       renderGridPreview(activePreview, { preserveZoom: true, keepVariant: true });
-    } else if (gridState.previewRow) {
+    } else if (payload.rows.length > 0) {
+      renderGridPreview(payload.rows[0]);
+    } else {
       closeGridPreview();
     }
   } catch (error) {
@@ -1048,15 +1090,6 @@ function renderImageGrid(rows) {
       placeholder.textContent = "画像なし";
       card.append(placeholder);
     }
-
-    // Check overlay
-    const overlay = document.createElement("div");
-    overlay.className = "grid-card-overlay";
-    const checkCircle = document.createElement("div");
-    checkCircle.className = "grid-card-check";
-    checkCircle.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-    overlay.append(checkCircle);
-    card.append(overlay);
 
     // Checkbox (top-left): toggle selection only
     const checkbox = document.createElement("div");

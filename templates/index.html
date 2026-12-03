@@ -143,7 +143,13 @@
       </div>
 
       <div id="gridMode" class="grid-mode hidden">
-        <aside id="animalSidebar" class="animal-sidebar"></aside>
+        <aside id="animalSidebar" class="animal-sidebar" aria-label="動物一覧">
+          <div class="animal-sidebar-header">
+            <span class="animal-sidebar-title">動物</span>
+            <button id="toggleAnimalSidebarButton" class="animal-sidebar-toggle" type="button" aria-expanded="true" aria-controls="animalSidebarList" aria-label="動物バーを閉じる" title="動物バーを閉じる">◀</button>
+          </div>
+          <div id="animalSidebarList" class="animal-sidebar-list"></div>
+        </aside>
         <div class="grid-main">
           <p id="gridError" class="error-message hidden"></p>
           <section id="gridPreview" class="grid-preview hidden">
@@ -169,7 +175,6 @@
               </div>
               <div class="toolbar-zoom-actions">
                 <span id="gridPreviewZoomValue" class="zoom-readout" title="ホイールで拡大・ドラッグで移動・ダブルクリックでリセット">100%</span>
-                <button id="closeGridPreviewButton" class="toolbar-mini-button" type="button" aria-label="プレビューを閉じる">閉じる</button>
               </div>
             </div>
             <div id="gridPreviewStage" class="image-stage grid-preview-stage">

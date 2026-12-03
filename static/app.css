@@ -104,7 +104,7 @@ input:disabled { color: var(--muted); background: var(--canvas); border-color: v
 
 button:focus-visible, .button:focus-visible, .text-button:focus-visible,
 .mode-tab:focus-visible, .toolbar-toggle:focus-visible, .toolbar-mini-button:focus-visible,
-.animal-sidebar-item:focus-visible, .context-thumb:focus-visible, .grid-pagination .page-btn:focus-visible {
+.animal-sidebar-item:focus-visible, .animal-sidebar-toggle:focus-visible, .context-thumb:focus-visible, .grid-pagination .page-btn:focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
@@ -489,15 +489,103 @@ dialog.confirm-dialog {
   margin-top: 10px;
 }
 
+.grid-mode.sidebar-collapsed {
+  grid-template-columns: 44px minmax(0, 1fr) 265px;
+}
+
 /* ── Animal Sidebar ── */
 .animal-sidebar {
+  min-width: 0;
   min-height: 0;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.animal-sidebar-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.animal-sidebar-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  color: var(--green-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.animal-sidebar-toggle {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+
+.animal-sidebar-toggle:hover {
+  color: var(--green-light);
+  background: var(--green-soft);
+  border-color: var(--green);
+}
+
+.animal-sidebar-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 0;
   overflow-y: auto;
+}
+
+.grid-mode.sidebar-collapsed .animal-sidebar-header {
+  flex: 1;
+  padding: 8px 4px;
+  border-bottom: none;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.grid-mode.sidebar-collapsed .animal-sidebar-title,
+.grid-mode.sidebar-collapsed .animal-sidebar-list {
+  display: none;
+}
+
+.grid-mode.sidebar-collapsed .animal-sidebar-toggle {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 10px 4px;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.grid-mode.sidebar-collapsed .animal-sidebar-toggle-label {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 2px;
 }
 
 .animal-sidebar-item {
@@ -621,16 +709,6 @@ dialog.confirm-dialog {
   padding: 2px 6px;
 }
 
-.grid-main.has-preview .grid-card-check {
-  width: 34px;
-  height: 34px;
-}
-
-.grid-main.has-preview .grid-card-check svg {
-  width: 20px;
-  height: 20px;
-}
-
 .grid-mode .input-card .button {
   padding: 8px 10px;
   font-size: 13px;
@@ -708,11 +786,6 @@ dialog.confirm-dialog {
   box-shadow: 0 4px 16px var(--green-ring);
 }
 
-.grid-card.checked {
-  border-color: var(--green);
-  box-shadow: 0 0 0 2px var(--green-ring);
-}
-
 .grid-card.already-reviewed {
   border-color: var(--green-ring);
   opacity: .75;
@@ -721,6 +794,12 @@ dialog.confirm-dialog {
 .grid-card.on-hold {
   border-color: var(--orange);
   opacity: .9;
+}
+
+.grid-card.checked {
+  opacity: 1;
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px var(--green-ring);
 }
 
 .grid-card.previewing {
@@ -751,52 +830,6 @@ dialog.confirm-dialog {
   background: var(--canvas);
   image-orientation: from-image;
   pointer-events: none;
-}
-
-.grid-card-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--green-ring);
-  opacity: 0;
-  transition: opacity .18s ease;
-  pointer-events: none;
-}
-
-.grid-card.checked .grid-card-overlay {
-  opacity: 1;
-}
-
-.grid-card-check {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--green);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, .45);
-  transform: scale(0.7);
-  transition: transform .18s ease;
-}
-
-.grid-card.checked .grid-card-check {
-  transform: scale(1);
-}
-
-.grid-card-check svg {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: var(--on-green);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .grid-card-info {
@@ -982,6 +1015,9 @@ dialog.confirm-dialog {
     grid-template-columns: 155px minmax(0, 1fr) 225px;
     gap: 10px;
   }
+  .grid-mode.sidebar-collapsed {
+    grid-template-columns: 40px minmax(0, 1fr) 225px;
+  }
   .grid-main {
     padding: 8px 10px;
     gap: 8px;
@@ -1022,6 +1058,25 @@ dialog.confirm-dialog {
   .grid-mode .animal-sidebar {
     flex: 0 0 auto;
     max-height: 110px;
+  }
+  .grid-mode.sidebar-collapsed .animal-sidebar {
+    max-height: none;
+  }
+  .grid-mode.sidebar-collapsed .animal-sidebar-header {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    justify-content: flex-start;
+  }
+  .grid-mode.sidebar-collapsed .animal-sidebar-toggle {
+    width: auto;
+    height: 28px;
+    padding: 0 10px;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .grid-mode.sidebar-collapsed .animal-sidebar-toggle-label {
+    writing-mode: horizontal-tb;
+    letter-spacing: 0;
   }
   .grid-mode .grid-main {
     flex: 0 0 auto;
