@@ -137,6 +137,40 @@
         <aside id="animalSidebar" class="animal-sidebar"></aside>
         <div class="grid-main">
           <p id="gridError" class="error-message hidden"></p>
+          <section id="gridPreview" class="grid-preview hidden">
+            <div class="image-toolbar grid-preview-toolbar">
+              <div class="toolbar-badges">
+                <strong id="gridPreviewFileName" class="grid-preview-filename"></strong>
+                <span id="gridPreviewStatusBadge" class="badge status">未確認</span>
+                <span id="gridPreviewOrgBadge" class="badge variant-org hidden">元画像(枠なし)</span>
+              </div>
+              <button id="gridPreviewToggleOrgButton" class="toolbar-toggle" type="button" aria-pressed="false" disabled>元画像なし</button>
+              <div class="image-adjust-controls">
+                <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+                  <span>明るさ</span>
+                  <input id="gridBrightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+                  <span class="adjust-value" data-filter-value="brightness">100%</span>
+                </label>
+                <label class="adjust-field" title="コントラスト調整">
+                  <span>コントラスト</span>
+                  <input id="gridContrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+                  <span class="adjust-value" data-filter-value="contrast">100%</span>
+                </label>
+                <button id="gridResetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+              </div>
+              <div class="toolbar-zoom-actions">
+                <span id="gridPreviewZoomValue" class="zoom-readout" title="ホイールで拡大・ドラッグで移動・ダブルクリックでリセット">100%</span>
+                <button id="closeGridPreviewButton" class="toolbar-mini-button" type="button" aria-label="プレビューを閉じる">閉じる</button>
+              </div>
+            </div>
+            <div id="gridPreviewStage" class="image-stage grid-preview-stage">
+              <img id="gridPreviewImage" alt="プレビュー画像" draggable="false">
+              <div id="gridPreviewError" class="image-error hidden">
+                <strong>画像を表示できません</strong>
+                <span id="gridPreviewErrorText"></span>
+              </div>
+            </div>
+          </section>
           <div id="imageGrid" class="image-grid"></div>
           <div id="gridPagination" class="grid-pagination"></div>
         </div>
