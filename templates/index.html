@@ -54,8 +54,12 @@
               <span id="positionBadge" class="badge">1 / 1</span>
               <span id="reviewBadge" class="badge status">未確認</span>
               <span id="referenceBadge" class="badge reference hidden">参考画像</span>
+              <span id="orgVariantBadge" class="badge variant-org hidden">元画像(枠なし)</span>
             </div>
-            <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            <div class="image-toolbar-actions">
+              <button id="toggleOrgButton" class="toolbar-toggle" type="button" aria-pressed="false" disabled>元画像なし</button>
+              <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            </div>
           </div>
           <div id="imageStage" class="image-stage">
             <img id="animalImage" alt="確認対象画像">
@@ -170,8 +174,12 @@
 
   <dialog id="zoomDialog">
     <div class="zoom-toolbar">
-      <span id="zoomFileName">拡大画像</span>
+      <div class="zoom-title">
+        <span id="zoomFileName">拡大画像</span>
+        <span id="zoomOrgBadge" class="badge variant-org hidden">元画像(枠なし)</span>
+      </div>
       <div class="zoom-controls">
+        <button id="zoomToggleOrgButton" class="zoom-toggle-org" type="button" aria-pressed="false" disabled>元画像なし</button>
         <button id="zoomOutButton" type="button" aria-label="縮小">−</button>
         <span id="zoomValue">100%</span>
         <button id="zoomInButton" type="button" aria-label="拡大">＋</button>
@@ -182,7 +190,7 @@
     <div id="zoomViewport" class="zoom-viewport">
       <img id="zoomImage" alt="拡大画像" draggable="false">
     </div>
-    <p class="zoom-help">マウスホイールで拡大・縮小、拡大後はドラッグして移動できます。ダブルクリックでも拡大できます。</p>
+    <p class="zoom-help">マウスホイールで拡大・縮小、拡大後はドラッグして移動できます。ダブルクリックでも拡大できます。Oキーで元画像(枠なし)に切り替えできます。</p>
   </dialog>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>

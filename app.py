@@ -96,12 +96,15 @@ def get_row(index_value: int):
 
 @app.get("/api/image/<int:index_value>")
 def get_image(index_value: int):
+    variant = request.args.get("variant", "").strip().lower() or None
+    if variant not in (None, "default", "inf", "org"):
+        return _error(f"不正な画像種別です: {variant}", 400)
     try:
         with session_lock:
             book = _require_session()
             if index_value < 0 or index_value >= len(book.rows):
                 return _error("対象行が範囲外です。", 404)
-            image_path = book.image_path_for_row(book.rows[index_value])
+            image_path = book.image_path_for_row(book.rows[index_value], variant=variant)
             if not image_path.is_file():
                 return _error(f"画像が見つかりません: {image_path}", 404)
             mime = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"

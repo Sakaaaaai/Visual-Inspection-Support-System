@@ -10,7 +10,7 @@ from animal_assistant.workbook import (
     animal_code,
     capture_sort_key,
     device_folder,
-    is_reviewed,
+    get_status,
     normalized_manual_values,
     sequence_key_and_frame,
 )
@@ -67,9 +67,10 @@ class WorkbookTests(unittest.TestCase):
         self.assertEqual(normalized_manual_values("serow（カモシカ）", "serow（カモシカ）", "1"), (None, 1))
         self.assertEqual(normalized_manual_values("serow（カモシカ）", "boar（イノシシ）", 2), ("boar（イノシシ）", 2))
         self.assertEqual(normalized_manual_values("serow（カモシカ）", "いない", ""), ("いない", None))
-        self.assertTrue(is_reviewed(None, 1))
-        self.assertTrue(is_reviewed("いない", None))
-        self.assertFalse(is_reviewed(None, None))
+        self.assertEqual(get_status(None, 1), "reviewed")
+        self.assertEqual(get_status("いない", None), "reviewed")
+        self.assertEqual(get_status("保留", None), "hold")
+        self.assertEqual(get_status(None, None), "pending")
         with self.assertRaises(ValueError):
             normalized_manual_values("serow（カモシカ）", "serow（カモシカ）", "1.5")
 
@@ -126,6 +127,62 @@ class WorkbookTests(unittest.TestCase):
 
             book = AnimalWorkbook.open_batch(batch)
             self.assertEqual(book.image_path_for_row(book.rows[0]), jpg_image)
+            self.assertEqual(
+                book.image_path_for_row(book.rows[0], variant="org"),
+                org_dir / "003_001_test.jpeg",
+            )
+            self.assertEqual(
+                book.image_path_for_row(book.rows[0], variant="inf"),
+                jpg_image,
+            )
+            book.close()
+
+    def test_org_variant_resolves_alternate_extension_and_reports_availability(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            workbook_path = batch / "result_003001_260721_all.xlsx"
+            excel = load_workbook(workbook_path)
+            excel.active.cell(4, 2).value = "003_001_test.jpeg"
+            excel.save(workbook_path)
+            excel.close()
+
+            book = AnimalWorkbook.open_batch(batch)
+            row_without_org = book.row_data(0)
+            self.assertTrue(row_without_org["imageExists"])
+            self.assertTrue(row_without_org["infImageExists"])
+            self.assertFalse(row_without_org["orgImageExists"])
+            self.assertEqual(row_without_org["orgImagePath"], "")
+            self.assertFalse(book.image_path_for_row(book.rows[0], variant="org").is_file())
+            with self.assertRaises(ValueError):
+                book.image_path_for_row(book.rows[0], variant="unknown")
+
+            org_dir = batch / "server" / "003001_260721_org_serow"
+            org_dir.mkdir()
+            org_jpg = org_dir / "003_001_test.jpg"
+            org_jpg.write_bytes(b"org-jpg-bytes")
+
+            self.assertEqual(book.image_path_for_row(book.rows[0], variant="org"), org_jpg)
+            row_with_org = book.row_data(0)
+            self.assertTrue(row_with_org["infImageExists"])
+            self.assertTrue(row_with_org["orgImageExists"])
+            self.assertEqual(row_with_org["orgImagePath"], str(org_jpg))
+            book.close()
+
+    def test_org_only_row_reports_inf_absent_and_org_present(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            inf_image = batch / "server" / "003001_260721_inf_serow" / "003_001_test.jpg"
+            org_dir = batch / "server" / "003001_260721_org_serow"
+            org_dir.mkdir()
+            org_image = org_dir / inf_image.name
+            inf_image.replace(org_image)
+
+            book = AnimalWorkbook.open_batch(batch)
+            row = book.row_data(0)
+            self.assertTrue(row["imageExists"])
+            self.assertFalse(row["infImageExists"])
+            self.assertTrue(row["orgImageExists"])
+            self.assertEqual(row["orgImagePath"], str(org_image))
             book.close()
 
     def test_context_images_include_adjacent_frames_across_animal_folders(self):
@@ -281,6 +338,47 @@ class WorkbookTests(unittest.TestCase):
                 app_module.session._save_atomic = original_save
                 app_module.session.close()
                 app_module.session = None
+
+    def test_api_image_variant_org_and_missing_org(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            client = app_module.app.test_client()
+            opened = client.post("/api/open", json={"path": str(batch)})
+            self.assertEqual(opened.status_code, 200)
+            try:
+                row_missing = client.get("/api/row/0").get_json()["row"]
+                self.assertTrue(row_missing["infImageExists"])
+                self.assertFalse(row_missing["orgImageExists"])
+
+                missing_org = client.get("/api/image/0?variant=org")
+                self.assertEqual(missing_org.status_code, 404)
+                missing_org.close()
+
+                invalid_variant = client.get("/api/image/0?variant=foo")
+                self.assertEqual(invalid_variant.status_code, 400)
+                invalid_variant.close()
+
+                org_dir = batch / "server" / "003001_260721_org_serow"
+                org_dir.mkdir()
+                (org_dir / "003_001_test.jpeg").write_bytes(b"org-image-data")
+
+                inf_resp = client.get("/api/image/0")
+                self.assertEqual(inf_resp.status_code, 200)
+                self.assertEqual(inf_resp.data, b"not-a-real-jpeg")
+                inf_resp.close()
+
+                org_resp = client.get("/api/image/0?variant=org")
+                self.assertEqual(org_resp.status_code, 200)
+                self.assertEqual(org_resp.data, b"org-image-data")
+                org_resp.close()
+
+                row_present = client.get("/api/row/0").get_json()["row"]
+                self.assertTrue(row_present["orgImageExists"])
+                self.assertTrue(row_present["orgImagePath"].endswith("003_001_test.jpeg"))
+            finally:
+                if app_module.session is not None:
+                    app_module.session.close()
+                    app_module.session = None
 
 
 if __name__ == "__main__":
