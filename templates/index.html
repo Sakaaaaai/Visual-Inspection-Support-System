@@ -50,15 +50,31 @@
       <div id="singleMode" class="review-grid">
         <section class="image-card">
           <div class="image-toolbar">
-            <div>
+            <div class="toolbar-badges">
               <span id="positionBadge" class="badge">1 / 1</span>
               <span id="reviewBadge" class="badge status">未確認</span>
               <span id="referenceBadge" class="badge reference hidden">参考画像</span>
             </div>
-            <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            <div class="image-adjust-controls">
+              <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+                <span>明るさ</span>
+                <input id="brightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+                <span class="adjust-value" data-filter-value="brightness">100%</span>
+              </label>
+              <label class="adjust-field" title="コントラスト調整">
+                <span>コントラスト</span>
+                <input id="contrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+                <span class="adjust-value" data-filter-value="contrast">100%</span>
+              </label>
+              <button id="resetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+            </div>
+            <div class="toolbar-zoom-actions">
+              <span id="stageZoomValue" class="zoom-readout" title="ホイールで拡大・ドラッグで移動・ダブルクリックでリセット">100%</span>
+              <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            </div>
           </div>
           <div id="imageStage" class="image-stage">
-            <img id="animalImage" alt="確認対象画像">
+            <img id="animalImage" alt="確認対象画像" draggable="false">
             <div id="imageError" class="image-error hidden">
               <strong>画像を表示できません</strong>
               <span id="imageErrorText"></span>
@@ -172,6 +188,20 @@
     <div class="zoom-toolbar">
       <span id="zoomFileName">拡大画像</span>
       <div class="zoom-controls">
+        <div class="image-adjust-controls zoom-adjust">
+          <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+            <span>明るさ</span>
+            <input id="zoomBrightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+            <span class="adjust-value" data-filter-value="brightness">100%</span>
+          </label>
+          <label class="adjust-field" title="コントラスト調整">
+            <span>コントラスト</span>
+            <input id="zoomContrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+            <span class="adjust-value" data-filter-value="contrast">100%</span>
+          </label>
+          <button id="zoomResetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+        </div>
+        <div class="zoom-divider" aria-hidden="true"></div>
         <button id="zoomOutButton" type="button" aria-label="縮小">−</button>
         <span id="zoomValue">100%</span>
         <button id="zoomInButton" type="button" aria-label="拡大">＋</button>
@@ -182,7 +212,7 @@
     <div id="zoomViewport" class="zoom-viewport">
       <img id="zoomImage" alt="拡大画像" draggable="false">
     </div>
-    <p class="zoom-help">マウスホイールで拡大・縮小、拡大後はドラッグして移動できます。ダブルクリックでも拡大できます。</p>
+    <p class="zoom-help">マウスホイールで拡大・縮小、拡大後はドラッグして移動できます。ダブルクリックでも拡大できます。明るさ・コントラスト調整はメイン画面と連動します。</p>
   </dialog>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
