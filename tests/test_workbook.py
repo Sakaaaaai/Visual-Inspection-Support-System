@@ -11,6 +11,7 @@ from animal_assistant.workbook import (
     capture_sort_key,
     device_folder,
     get_status,
+    is_review_target,
     normalized_manual_values,
     sequence_key_and_frame,
 )
@@ -375,6 +376,177 @@ class WorkbookTests(unittest.TestCase):
                 row_present = client.get("/api/row/0").get_json()["row"]
                 self.assertTrue(row_present["orgImageExists"])
                 self.assertTrue(row_present["orgImagePath"].endswith("003_001_test.jpeg"))
+            finally:
+                if app_module.session is not None:
+                    app_module.session.close()
+                    app_module.session = None
+
+    def test_is_review_target_excludes_man_only(self):
+        self.assertFalse(is_review_target("man（ヒト）"))
+        self.assertFalse(is_review_target("man(ヒト)"))
+        self.assertFalse(is_review_target("man"))
+        self.assertFalse(is_review_target(" MAN（ヒト） "))
+        self.assertTrue(is_review_target("maskedmusang（ハクビシン）"))
+        self.assertTrue(is_review_target("serow（カモシカ）"))
+        self.assertTrue(is_review_target("?"))
+        self.assertTrue(is_review_target("いない"))
+        self.assertTrue(is_review_target(""))
+        self.assertTrue(is_review_target(None))
+
+    def test_man_rows_are_skipped_in_navigation_progress_and_groups_but_kept_in_context(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            workbook_path = batch / "result_003001_260721_all.xlsx"
+            excel = load_workbook(workbook_path)
+            sheet = excel.active
+            # Rows (Excel 4..8, indices 0..4):
+            # 0: man (reviewed)
+            # 1: serow (pending)
+            # 2: man (pending)
+            # 3: man (hold)
+            # 4: boar (hold)
+            rows_spec = [
+                (4, "003_001_2026.07.06.1308_0.jpg", "man（ヒト）", "いない", 1, None),
+                (5, "003_001_2026.07.06.1309_0.jpg", "serow（カモシカ）", None, 1, None),
+                (6, "003_001_2026.07.06.1310_0.jpg", "man（ヒト）", None, 1, None),
+                (7, "003_001_2026.07.06.1311_0.jpg", "man（ヒト）", "保留", 1, None),
+                (8, "003_001_2026.07.06.1312_0.jpg", "boar（イノシシ）", "保留", 2, None),
+            ]
+            for excel_row, filename, predicted, manual_animal, predicted_count, manual_count in rows_spec:
+                sheet.cell(excel_row, 2).value = filename
+                sheet.cell(excel_row, 4).value = predicted
+                sheet.cell(excel_row, 5).value = manual_animal
+                sheet.cell(excel_row, 6).value = predicted_count
+                sheet.cell(excel_row, 7).value = manual_count
+                sheet.cell(excel_row, 8).value = "サーバー"
+            excel.save(workbook_path)
+            excel.close()
+
+            serow_dir = batch / "server" / "003001_260721_inf_serow"
+            (serow_dir / "003_001_test.jpg").replace(serow_dir / "003_001_2026.07.06.1309_0.jpg")
+            man_dir = batch / "server" / "003001_260721_inf_man"
+            man_dir.mkdir()
+            (man_dir / "003_001_2026.07.06.1308_0.jpg").write_bytes(b"man0")
+            (man_dir / "003_001_2026.07.06.1310_0.jpg").write_bytes(b"man2")
+            (man_dir / "003_001_2026.07.06.1311_0.jpg").write_bytes(b"man3")
+            boar_dir = batch / "server" / "003001_260721_inf_boar"
+            boar_dir.mkdir()
+            (boar_dir / "003_001_2026.07.06.1312_0.jpg").write_bytes(b"boar4")
+
+            book = AnimalWorkbook.open_batch(batch)
+            try:
+                # Excel rows unchanged
+                self.assertEqual(book.rows, [4, 5, 6, 7, 8])
+                # Progress excludes man from both total and completed
+                self.assertEqual(book.review_target_count(), 2)
+                self.assertEqual(book.completed_count(), 0)
+                # First review target skips index 0 (man)
+                self.assertEqual(book.first_review_index(), 1)
+                # Adjacent navigation skips consecutive man rows (2, 3)
+                self.assertIsNone(book.adjacent_review_index(1, -1))
+                self.assertEqual(book.adjacent_review_index(1, 1), 4)
+                self.assertEqual(book.adjacent_review_index(4, -1), 1)
+                self.assertIsNone(book.adjacent_review_index(4, 1))
+                # row_data preserves index/excelRow and exposes review navigation metadata
+                row1 = book.row_data(1)
+                self.assertEqual(row1["index"], 1)
+                self.assertEqual(row1["excelRow"], 5)
+                self.assertIsNone(row1["prevIndex"])
+                self.assertEqual(row1["nextIndex"], 4)
+                self.assertEqual(row1["reviewPosition"], 1)
+                row4 = book.row_data(4)
+                self.assertEqual(row4["prevIndex"], 1)
+                self.assertIsNone(row4["nextIndex"])
+                self.assertEqual(row4["reviewPosition"], 2)
+                # next_with_status skips man rows (pending index 2, hold index 3)
+                self.assertEqual(book.next_with_status(4, ["pending"]), 1)
+                self.assertEqual(book.next_with_status(1, ["hold"]), 4)
+                # rows_by_animal excludes man
+                groups = book.rows_by_animal()
+                self.assertNotIn("man（ヒト）", groups)
+                self.assertEqual(groups, {"serow（カモシカ）": [1], "boar（イノシシ）": [4]})
+                # context_images still includes nearby man photos as reference
+                context_files = [item["filename"] for item in book.context_images(1)]
+                self.assertIn("003_001_2026.07.06.1308_0.jpg", context_files)
+                self.assertIn("003_001_2026.07.06.1310_0.jpg", context_files)
+
+                # Saving a non-man row updates completed without modifying man rows in Excel
+                book.save_review(1, "serow（カモシカ）", 1)
+                self.assertEqual(book.completed_count(), 1)
+                self.assertIsNone(book.next_with_status(1, ["pending"]))
+            finally:
+                book.close()
+
+            saved = load_workbook(workbook_path)
+            try:
+                s = saved["Sheet"]
+                self.assertEqual(s.cell(4, 5).value, "いない")
+                self.assertIsNone(s.cell(6, 5).value)
+                self.assertEqual(s.cell(7, 5).value, "保留")
+                self.assertEqual(s.cell(5, 7).value, 1)
+            finally:
+                saved.close()
+
+    def test_api_skips_man_on_open_sidebar_grid_and_jumps(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            workbook_path = batch / "result_003001_260721_all.xlsx"
+            excel = load_workbook(workbook_path)
+            sheet = excel.active
+            sheet.cell(4, 2).value = "003_001_man.jpg"
+            sheet.cell(4, 4).value = "man（ヒト）"
+            sheet.cell(4, 5).value = "いない"
+            sheet.cell(4, 6).value = 1
+            sheet.cell(4, 8).value = "サーバー"
+
+            sheet.cell(5, 2).value = "003_001_test.jpg"
+            sheet.cell(5, 4).value = "serow（カモシカ）"
+            sheet.cell(5, 6).value = 1
+            sheet.cell(5, 8).value = "サーバー"
+            excel.save(workbook_path)
+            excel.close()
+
+            client = app_module.app.test_client()
+            try:
+                opened = client.post("/api/open", json={"path": str(batch)})
+                self.assertEqual(opened.status_code, 200)
+                data = opened.get_json()
+                self.assertEqual(data["total"], 1)
+                self.assertEqual(data["completed"], 0)
+                self.assertEqual(data["row"]["index"], 1)
+                self.assertEqual(data["row"]["predictedAnimal"], "serow（カモシカ）")
+                self.assertEqual(data["row"]["reviewPosition"], 1)
+
+                animals = client.get("/api/animals").get_json()["gridAnimals"]
+                names = [item["name"] for item in animals]
+                self.assertNotIn("man（ヒト）", names)
+                self.assertEqual(animals[0], {"name": "すべて", "total": 1, "reviewed": 0})
+
+                grid_all = client.get("/api/grid/すべて").get_json()
+                self.assertEqual(grid_all["totalImages"], 1)
+                self.assertEqual([r["index"] for r in grid_all["rows"]], [1])
+
+                self.assertEqual(client.get("/api/next-unreviewed/0").get_json()["index"], 1)
+                self.assertIsNone(client.get("/api/next-hold/1").get_json()["index"])
+            finally:
+                if app_module.session is not None:
+                    app_module.session.close()
+                    app_module.session = None
+
+    def test_api_open_rejects_batch_with_only_man_rows(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            workbook_path = batch / "result_003001_260721_all.xlsx"
+            excel = load_workbook(workbook_path)
+            excel.active.cell(4, 4).value = "man（ヒト）"
+            excel.save(workbook_path)
+            excel.close()
+
+            client = app_module.app.test_client()
+            try:
+                opened = client.post("/api/open", json={"path": str(batch)})
+                self.assertEqual(opened.status_code, 400)
+                self.assertFalse(opened.get_json()["ok"])
             finally:
                 if app_module.session is not None:
                     app_module.session.close()

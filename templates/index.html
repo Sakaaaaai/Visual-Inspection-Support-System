@@ -109,7 +109,13 @@
           <div class="divider"></div>
 
           <p class="section-label">目視結果</p>
-          <label class="field-label" for="animalSelect">動物名</label>
+          <div class="field-label-row">
+            <label class="field-label" for="animalSelect">動物名</label>
+            <span class="shortcut-hints" aria-label="ショートカットキー">
+              <span class="shortcut-chip"><kbd>/</kbd> = ?</span>
+              <span class="shortcut-chip"><kbd>X</kbd> = いない</span>
+            </span>
+          </div>
           <select id="animalSelect"></select>
           <p class="field-hint">予測と同じ場合、Excelの目視動物名は空欄で保存されます。</p>
 

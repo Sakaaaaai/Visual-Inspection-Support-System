@@ -34,6 +34,7 @@ ANIMAL_OPTIONS = (
 )
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+SKIPPED_PREDICTED_ANIMALS = frozenset({"man"})
 
 
 class WorkbookFormatError(ValueError):
@@ -64,6 +65,17 @@ def animal_code(value: Any) -> str:
     if not match:
         raise WorkbookFormatError(f"動物名から英語コードを取得できません: {_text(value) or '（空欄）'}")
     return match.group(1).lower()
+
+
+def is_review_target(predicted_animal: Any) -> bool:
+    """Return whether a row with the given AI-predicted animal requires manual review."""
+    text = _text(predicted_animal)
+    if not text:
+        return True
+    match = re.match(r"([A-Za-z]+)", text)
+    if match and match.group(1).lower() in SKIPPED_PREDICTED_ANIMALS:
+        return False
+    return True
 
 
 def device_folder(value: Any) -> str:
@@ -371,9 +383,17 @@ class AnimalWorkbook:
         displayed_count = "" if ui_selected_animal in ("いない", "保留") else (
             manual_count if manual_count not in (None, "") else predicted_count
         )
+        targets = self.review_target_indices()
+        try:
+            review_position: int | None = targets.index(index) + 1
+        except ValueError:
+            review_position = None
         return {
             "index": index,
             "excelRow": excel_row,
+            "prevIndex": self.adjacent_review_index(index, -1),
+            "nextIndex": self.adjacent_review_index(index, 1),
+            "reviewPosition": review_position,
             "filename": _text(self.sheet.cell(excel_row, self.columns.filename).value),
             "predictedAnimal": predicted_animal,
             "predictedCount": predicted_count,
@@ -390,12 +410,37 @@ class AnimalWorkbook:
             "contextImages": self.context_images(index),
         }
 
+    def is_review_target_row(self, index: int) -> bool:
+        excel_row = self.rows[index]
+        return is_review_target(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
+
+    def review_target_indices(self) -> list[int]:
+        return [index for index in range(len(self.rows)) if self.is_review_target_row(index)]
+
+    def review_target_count(self) -> int:
+        return len(self.review_target_indices())
+
+    def first_review_index(self) -> int | None:
+        targets = self.review_target_indices()
+        return targets[0] if targets else None
+
+    def adjacent_review_index(self, current_index: int, step: int) -> int | None:
+        if step == 0:
+            if 0 <= current_index < len(self.rows) and self.is_review_target_row(current_index):
+                return current_index
+            return None
+        indices = range(current_index + 1, len(self.rows)) if step > 0 else range(current_index - 1, -1, -1)
+        for index in indices:
+            if self.is_review_target_row(index):
+                return index
+        return None
+
     def completed_count(self) -> int:
         return sum(
-            1 for row in self.rows
+            1 for index in self.review_target_indices()
             if get_status(
-                self.sheet.cell(row, self.columns.manual_animal).value,
-                self.sheet.cell(row, self.columns.manual_count).value,
+                self.sheet.cell(self.rows[index], self.columns.manual_animal).value,
+                self.sheet.cell(self.rows[index], self.columns.manual_count).value,
             ) == "reviewed"
         )
 
@@ -403,6 +448,8 @@ class AnimalWorkbook:
         total = len(self.rows)
         for offset in range(1, total + 1):
             index = (current_index + offset) % total
+            if not self.is_review_target_row(index):
+                continue
             row = self.rows[index]
             status = get_status(
                 self.sheet.cell(row, self.columns.manual_animal).value,
@@ -413,9 +460,10 @@ class AnimalWorkbook:
         return None
 
     def rows_by_animal(self) -> dict[str, list[int]]:
-        """Group row indices by predicted animal name."""
+        """Group review-target row indices by predicted animal name."""
         groups: dict[str, list[int]] = {}
-        for index, excel_row in enumerate(self.rows):
+        for index in self.review_target_indices():
+            excel_row = self.rows[index]
             animal = _text(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
             if animal not in groups:
                 groups[animal] = []

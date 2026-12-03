@@ -33,7 +33,7 @@ def _summary(book: AnimalWorkbook) -> dict:
         "workbook": book.path.name,
         "deviceNumber": book.device_number,
         "analysisDate": book.analysis_date,
-        "total": len(book.rows),
+        "total": book.review_target_count(),
         "completed": book.completed_count(),
         "animals": ANIMAL_OPTIONS,
         "backup": str(book.backup_path) if book.backup_path else None,
@@ -70,13 +70,17 @@ def open_batch():
         return _error("解析結果フォルダを指定してください。")
     try:
         new_session = AnimalWorkbook.open_batch(batch_dir)
+        first_index = new_session.first_review_index()
+        if first_index is None:
+            new_session.close()
+            return _error("確認対象の画像が見つかりません。")
         with session_lock:
             old_session = session
             session = new_session
             if old_session is not None:
                 old_session.close()
             result = _summary(new_session)
-            result["row"] = new_session.row_data(0)
+            result["row"] = new_session.row_data(first_index)
         return jsonify({"ok": True, **result})
     except (OSError, WorkbookFormatError, ValueError) as exc:
         return _error(str(exc))

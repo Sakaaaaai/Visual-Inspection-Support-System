@@ -125,7 +125,8 @@ function renderRow(row, options = {}) {
     state.imageVariant = "inf";
     state.imageCacheKey = Date.now();
   }
-  el("positionBadge").textContent = `${(row.index + 1).toLocaleString()} / ${state.total.toLocaleString()}`;
+  const displayPosition = row.reviewPosition ?? (row.index + 1);
+  el("positionBadge").textContent = `${displayPosition.toLocaleString()} / ${state.total.toLocaleString()}`;
   const statusMap = { reviewed: "確認済み", hold: "保留", pending: "未確認" };
   el("reviewBadge").textContent = statusMap[row.status] || "未確認";
   el("reviewBadge").className = `badge status ${row.status || "pending"}`;
@@ -350,6 +351,22 @@ function isInputFocused(target) {
   );
 }
 
+function isTextInputFocused(target) {
+  if (!target) return false;
+  if (target.isContentEditable || target.tagName === "TEXTAREA") return true;
+  if (target.tagName !== "INPUT") return false;
+  const type = (target.type || "text").toLowerCase();
+  return !["number", "range", "checkbox", "radio", "button", "submit", "reset"].includes(type);
+}
+
+function selectAnimalOption(animal) {
+  const select = el("animalSelect");
+  if (!Array.from(select.options).some((opt) => opt.value === animal)) return false;
+  select.value = animal;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
 function updateCountState() {
   const absent = el("animalSelect").value === "いない";
   el("countInput").disabled = absent;
@@ -398,11 +415,10 @@ async function openFolder() {
 }
 
 async function loadRow(index) {
-  if (state.loading || state.total === 0) return;
-  const bounded = Math.max(0, Math.min(index, state.total - 1));
+  if (state.loading || state.total === 0 || index === null || index === undefined || index < 0) return;
   setBusy(true);
   try {
-    const payload = await api(`/api/row/${bounded}`);
+    const payload = await api(`/api/row/${index}`);
     updateSummary(payload);
     renderRow(payload.row);
   } catch (error) {
@@ -429,8 +445,8 @@ async function saveCurrent(advance = false) {
     state.dirty = false;
     updateSummary(payload);
     el("saveStatus").textContent = "Excelへ保存しました。";
-    if (advance && state.currentIndex < state.total - 1) {
-      const nextIndex = state.currentIndex + 1;
+    const nextIndex = payload.row?.nextIndex;
+    if (advance && nextIndex !== null && nextIndex !== undefined) {
       setBusy(false);
       await loadRow(nextIndex);
     } else {
@@ -447,11 +463,18 @@ async function saveCurrent(advance = false) {
 }
 
 async function moveTo(index) {
+  if (index === null || index === undefined) return;
   if (state.dirty) {
     const saved = await saveCurrent(false);
     if (!saved) return;
   }
   await loadRow(index);
+}
+
+async function moveRelative(step) {
+  const targetIndex = step < 0 ? state.currentRow?.prevIndex : state.currentRow?.nextIndex;
+  if (targetIndex === null || targetIndex === undefined) return;
+  await moveTo(targetIndex);
 }
 
 async function nextIncomplete() {
@@ -491,8 +514,8 @@ async function holdCurrent(advance = false) {
     state.dirty = false;
     updateSummary(payload);
     el("saveStatus").textContent = "保留として保存しました。";
-    if (advance && state.currentIndex < state.total - 1) {
-      const nextIndex = state.currentIndex + 1;
+    const nextIndex = state.currentRow?.nextIndex;
+    if (advance && nextIndex !== null && nextIndex !== undefined) {
       setBusy(false);
       await loadRow(nextIndex);
     } else {
@@ -555,8 +578,8 @@ el("bulkAnimalSelect").addEventListener("change", updateBulkCountState);
 
 el("saveNextButton").addEventListener("click", () => saveCurrent(true));
 el("holdButton").addEventListener("click", () => holdCurrent(true));
-el("previousButton").addEventListener("click", () => moveTo(state.currentIndex - 1));
-el("nextButton").addEventListener("click", () => moveTo(state.currentIndex + 1));
+el("previousButton").addEventListener("click", () => moveRelative(-1));
+el("nextButton").addEventListener("click", () => moveRelative(1));
 el("nextIncompleteButton").addEventListener("click", nextIncomplete);
 el("nextHoldButton").addEventListener("click", nextHold);
 el("returnCurrentButton").addEventListener("click", () => showCurrentImage());
@@ -593,6 +616,7 @@ applyImageFilter();
 document.addEventListener("keydown", (event) => {
   if (el("reviewPanel").classList.contains("hidden") || state.loading) return;
   const inputFocused = isInputFocused(event.target);
+  const textInputFocused = isTextInputFocused(event.target);
   const singleVisible = !el("singleMode").classList.contains("hidden");
   const zoomOpen = el("zoomDialog").open;
   if (event.ctrlKey && event.key.toLowerCase() === "s") {
@@ -601,17 +625,27 @@ document.addEventListener("keydown", (event) => {
   } else if (event.key === "Enter" && event.target.tagName !== "BUTTON") {
     event.preventDefault();
     saveCurrent(true);
+  } else if (
+    singleVisible &&
+    !textInputFocused &&
+    !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing &&
+    (event.key === "/" || event.key === "?" || event.key.toLowerCase() === "x")
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      selectAnimalOption(event.key.toLowerCase() === "x" ? "いない" : "?");
+    }
   } else if (event.key === "ArrowLeft" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
       if (gridState.currentPage > 0) loadGrid(gridState.currentAnimal, gridState.currentPage - 1);
     } else {
-      moveTo(state.currentIndex - 1);
+      moveRelative(-1);
     }
   } else if (event.key === "ArrowRight" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
       if (gridState.currentPage < gridState.totalPages - 1) loadGrid(gridState.currentAnimal, gridState.currentPage + 1);
     } else {
-      moveTo(state.currentIndex + 1);
+      moveRelative(1);
     }
   } else if (event.key === "Escape" && zoomOpen) {
     el("zoomDialog").close();
