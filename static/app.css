@@ -346,6 +346,9 @@ input[type="range"].adjust-slider:focus {
 .navigation-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 7px 0; }
 kbd { margin-left: 8px; padding: 2px 6px; border: 1px solid currentColor; opacity: .8; border-radius: 4px; font-size: 10px; }
 
+.header-actions { display: flex; align-items: center; gap: 14px; }
+.finalize-header-btn { min-height: 38px; padding: 7px 18px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+
 .progress-block { min-width: 260px; font-size: 16px; font-weight: 700; }
 .progress-track { height: 6px; margin-top: 5px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
 .progress-bar { width: 0; height: 100%; border-radius: inherit; background: var(--green); transition: width .25s ease; }
@@ -353,6 +356,35 @@ kbd { margin-left: 8px; padding: 2px 6px; border: 1px solid currentColor; opacit
 dialog { width: calc(100vw - 34px); height: calc(100vh - 34px); max-width: calc(100vw - 34px); max-height: calc(100vh - 34px); padding: 0; border: 0; border-radius: 14px; color: var(--ink); background: var(--canvas); box-shadow: 0 0 0 1px var(--line), var(--shadow); overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(0, 0, 0, .82); }
+dialog.confirm-dialog {
+  width: min(460px, calc(100vw - 32px));
+  height: auto;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  background: var(--surface);
+  overflow: auto;
+}
+.confirm-dialog-body { padding: 24px 26px 22px; }
+.confirm-dialog-body h2 { margin-bottom: 10px; font-size: 20px; }
+.confirm-dialog-message { margin-bottom: 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.finalize-result {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  background: var(--green-soft);
+}
+.finalize-result-label { margin: 0 0 6px; color: var(--green-light); font-size: 12px; font-weight: 700; }
+.finalize-file-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  word-break: break-all;
+}
+.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .zoom-toolbar { flex: 0 0 auto; min-height: 58px; padding: 8px 16px 8px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .zoom-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .zoom-title { min-width: 0; display: flex; align-items: center; gap: 10px; }

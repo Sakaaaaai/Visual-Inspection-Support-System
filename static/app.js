@@ -16,6 +16,7 @@ const state = {
   zoomPointerY: 0,
   brightness: 100,
   contrast: 100,
+  finalizing: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -37,8 +38,12 @@ function showError(target, message) {
 
 function setBusy(busy) {
   state.loading = busy;
-  ["browseButton", "openButton", "saveNextButton", "holdButton", "previousButton", "nextButton", "nextIncompleteButton", "nextHoldButton", "bulkConfirmButton", "bulkHoldButton"]
+  ["browseButton", "openButton", "saveNextButton", "holdButton", "previousButton", "nextButton", "nextIncompleteButton", "nextHoldButton", "bulkConfirmButton", "bulkHoldButton", "finalizeButton"]
     .forEach((id) => { if (el(id)) el(id).disabled = busy; });
+}
+
+function isAllCompleted(summary) {
+  return Boolean(summary && summary.total > 0 && summary.completed >= summary.total);
 }
 
 function updateSummary(payload) {
@@ -50,6 +55,67 @@ function updateSummary(payload) {
   const pct = payload.total ? Math.floor((payload.completed / payload.total) * 100) : 0;
   el("progressText").textContent = `${payload.completed.toLocaleString()} / ${payload.total.toLocaleString()} 件確認済み (${pct}%)`;
   el("progressBar").style.width = payload.total ? `${payload.completed / payload.total * 100}%` : "0%";
+  el("finalizeButton").classList.toggle("hidden", !isAllCompleted(payload));
+}
+
+function openFinalizeDialog() {
+  const dialog = el("finalizeDialog");
+  el("finalizeDialogTitle").textContent = "確定しますか？";
+  el("finalizeDialogMessage").textContent = "確認済みの目視結果を集計し、Excel の集計表へ書き込みます（書き込み前にバックアップを作成します）。";
+  el("finalizeResult").classList.add("hidden");
+  el("finalizeFileList").replaceChildren();
+  showError(el("finalizeError"), "");
+  el("finalizeCancelButton").classList.remove("hidden");
+  el("finalizeCancelButton").disabled = false;
+  el("finalizeConfirmButton").classList.remove("hidden");
+  el("finalizeConfirmButton").disabled = false;
+  el("finalizeConfirmButton").textContent = "確定する";
+  el("finalizeCloseButton").classList.add("hidden");
+  if (!dialog.open) dialog.showModal();
+  el("finalizeConfirmButton").focus();
+}
+
+async function runFinalize() {
+  if (state.finalizing) return;
+  state.finalizing = true;
+  el("finalizeConfirmButton").disabled = true;
+  el("finalizeCancelButton").disabled = true;
+  el("finalizeButton").disabled = true;
+  el("finalizeConfirmButton").textContent = "書き込み中…";
+  showError(el("finalizeError"), "");
+  try {
+    const payload = await api("/api/finalize", { method: "POST", body: "{}" });
+    updateSummary(payload);
+    const files = payload.writtenFiles || [];
+    const list = el("finalizeFileList");
+    list.replaceChildren();
+    files.forEach((name) => {
+      const li = document.createElement("li");
+      li.textContent = name;
+      list.append(li);
+    });
+    el("finalizeDialogTitle").textContent = "確定しました";
+    el("finalizeDialogMessage").textContent = "目視結果を集計し、Excel の集計表へ書き込みました。";
+    el("finalizeResult").classList.toggle("hidden", files.length === 0);
+    el("finalizeCancelButton").classList.add("hidden");
+    el("finalizeConfirmButton").classList.add("hidden");
+    el("finalizeCloseButton").classList.remove("hidden");
+    el("finalizeCloseButton").focus();
+
+    const statusText = files.length > 0
+      ? `確定しました（${files.join("、")}）`
+      : "確定しました。";
+    el("saveStatus").textContent = statusText;
+    el("gridStatus").textContent = statusText;
+  } catch (error) {
+    showError(el("finalizeError"), error.message);
+    el("finalizeConfirmButton").disabled = false;
+    el("finalizeCancelButton").disabled = false;
+    el("finalizeConfirmButton").textContent = "確定する";
+  } finally {
+    state.finalizing = false;
+    el("finalizeButton").disabled = state.loading;
+  }
 }
 
 function buildImageUrl(baseUrl, params = {}) {
@@ -414,6 +480,7 @@ async function loadRow(index) {
 
 async function saveCurrent(advance = false) {
   if (state.loading || state.total === 0) return false;
+  const wasComplete = isAllCompleted(state);
   setBusy(true);
   showError(el("saveError"), "");
   el("saveStatus").textContent = "保存中…";
@@ -435,6 +502,9 @@ async function saveCurrent(advance = false) {
       await loadRow(nextIndex);
     } else {
       renderRow(payload.row, { keepStatus: true, keepVariant: true });
+    }
+    if (!wasComplete && isAllCompleted(payload)) {
+      openFinalizeDialog();
     }
     return true;
   } catch (error) {
@@ -538,7 +608,15 @@ el("changeFolderButton").addEventListener("click", () => {
   if (state.dirty && !confirm("未保存の入力があります。フォルダ選択へ戻りますか？")) return;
   el("reviewPanel").classList.add("hidden");
   el("progressBlock").classList.add("hidden");
+  el("finalizeButton").classList.add("hidden");
   el("setupPanel").classList.remove("hidden");
+});
+el("finalizeButton").addEventListener("click", openFinalizeDialog);
+el("finalizeCancelButton").addEventListener("click", () => el("finalizeDialog").close());
+el("finalizeCloseButton").addEventListener("click", () => el("finalizeDialog").close());
+el("finalizeConfirmButton").addEventListener("click", runFinalize);
+el("finalizeDialog").addEventListener("cancel", (event) => {
+  if (state.finalizing) event.preventDefault();
 });
 el("animalSelect").addEventListener("change", () => { state.dirty = true; updateCountState(); });
 el("countInput").addEventListener("input", () => { state.dirty = true; });
@@ -591,6 +669,7 @@ document.querySelectorAll("[data-filter-reset]").forEach((button) => {
 applyImageFilter();
 
 document.addEventListener("keydown", (event) => {
+  if (el("finalizeDialog").open) return;
   if (el("reviewPanel").classList.contains("hidden") || state.loading) return;
   const inputFocused = isInputFocused(event.target);
   const singleVisible = !el("singleMode").classList.contains("hidden");
@@ -937,6 +1016,7 @@ el("bulkConfirmButton").addEventListener("click", async () => {
     bodyData.count = bulkCount;
   }
 
+  const wasComplete = isAllCompleted(state);
   try {
     const payload = await api("/api/confirm", {
       method: "POST",
@@ -946,6 +1026,9 @@ el("bulkConfirmButton").addEventListener("click", async () => {
     el("gridStatus").textContent = `${payload.confirmed}件をExcelへ保存しました。`;
     gridState.checkedIndices.clear();
     await loadAnimalSidebar();
+    if (!wasComplete && isAllCompleted(payload)) {
+      openFinalizeDialog();
+    }
   } catch (error) {
     el("gridStatus").textContent = "";
     showError(el("gridError"), error.message);

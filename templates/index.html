@@ -12,9 +12,12 @@
       <p class="eyebrow">ANIMAL IMAGE REVIEW</p>
       <h1>目視確認アシスト</h1>
     </div>
-    <div id="progressBlock" class="progress-block hidden">
-      <span id="progressText">0 / 0 件確認済み</span>
-      <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+    <div class="header-actions">
+      <div id="progressBlock" class="progress-block hidden">
+        <span id="progressText">0 / 0 件確認済み</span>
+        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+      </div>
+      <button id="finalizeButton" class="button primary finalize-header-btn hidden" type="button">確定</button>
     </div>
   </header>
 
@@ -222,6 +225,26 @@
       <img id="zoomImage" alt="拡大画像" draggable="false">
     </div>
     <p class="zoom-help">マウスホイールやダブルクリックで拡大・縮小、ドラッグで移動でき、Oキーで元画像(枠なし)へ切り替え、明るさ・コントラスト調整はメイン画面と連動します。</p>
+  </dialog>
+
+  <dialog id="finalizeDialog" class="confirm-dialog" aria-labelledby="finalizeDialogTitle">
+    <div class="confirm-dialog-body">
+      <p class="section-label">集計表の確定</p>
+      <h2 id="finalizeDialogTitle">確定しますか？</h2>
+      <p id="finalizeDialogMessage" class="confirm-dialog-message">
+        確認済みの目視結果を集計し、Excel の集計表へ書き込みます（書き込み前にバックアップを作成します）。
+      </p>
+      <div id="finalizeResult" class="finalize-result hidden">
+        <p class="finalize-result-label">書き込んだファイル:</p>
+        <ul id="finalizeFileList" class="finalize-file-list"></ul>
+      </div>
+      <p id="finalizeError" class="error-message hidden"></p>
+      <div class="confirm-dialog-actions">
+        <button id="finalizeCancelButton" class="button secondary" type="button">あとで</button>
+        <button id="finalizeConfirmButton" class="button primary" type="button">確定する</button>
+        <button id="finalizeCloseButton" class="button primary hidden" type="button">閉じる</button>
+      </div>
+    </div>
   </dialog>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
