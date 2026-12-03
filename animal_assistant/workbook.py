@@ -262,24 +262,32 @@ class AnimalWorkbook:
             )
         return catalogs
 
-    def image_candidates_for_row(self, excel_row: int) -> tuple[Path, ...]:
+    def image_candidates_for_row(self, excel_row: int, variant: str | None = None) -> tuple[Path, ...]:
         filename = _text(self.sheet.cell(excel_row, self.columns.filename).value)
         animal = animal_code(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
         device = device_folder(self.sheet.cell(excel_row, self.columns.device).value)
         base = self.batch_dir / device
         inf_folder = f"{self.device_number}_{self.analysis_date}_inf_{animal}"
         org_folder = f"{self.device_number}_{self.analysis_date}_org_{animal}"
+        if variant in (None, "", "default"):
+            folders: tuple[str, ...] = (inf_folder, org_folder)
+        elif variant == "inf":
+            folders = (inf_folder,)
+        elif variant == "org":
+            folders = (org_folder,)
+        else:
+            raise ValueError(f"不正な画像種別です: {variant}")
         source = Path(filename)
         alternate_suffixes = [suffix for suffix in (".jpg", ".jpeg", ".png") if suffix != source.suffix.lower()]
         names = [source.name, *(f"{source.stem}{suffix}" for suffix in alternate_suffixes)]
         return tuple(
             base / folder / name
-            for folder in (inf_folder, org_folder)
+            for folder in folders
             for name in names
         )
 
-    def image_path_for_row(self, excel_row: int) -> Path:
-        candidates = self.image_candidates_for_row(excel_row)
+    def image_path_for_row(self, excel_row: int, variant: str | None = None) -> Path:
+        candidates = self.image_candidates_for_row(excel_row, variant=variant)
         for candidate in candidates:
             if candidate.is_file():
                 return candidate
@@ -343,8 +351,12 @@ class AnimalWorkbook:
         manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
         manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
         path_error = None
+        inf_image_path = None
+        org_image_path = None
         try:
             image_path = self.image_path_for_row(excel_row)
+            inf_image_path = self.image_path_for_row(excel_row, variant="inf")
+            org_image_path = self.image_path_for_row(excel_row, variant="org")
             if not image_path.is_file():
                 candidates = self.image_candidates_for_row(excel_row)
                 path_error = "画像が見つかりません。確認先: " + " / ".join(map(str, candidates))
@@ -352,6 +364,8 @@ class AnimalWorkbook:
             image_path = None
             path_error = str(exc)
 
+        inf_exists = bool(inf_image_path and inf_image_path.is_file())
+        org_exists = bool(org_image_path and org_image_path.is_file())
         status = get_status(manual_animal, manual_count)
         ui_selected_animal = predicted_animal if status == "hold" else (manual_animal or predicted_animal)
         displayed_count = "" if ui_selected_animal in ("いない", "保留") else (
@@ -369,6 +383,9 @@ class AnimalWorkbook:
             "status": status,
             "imageExists": bool(image_path and image_path.is_file()),
             "imagePath": str(image_path) if image_path else "",
+            "infImageExists": inf_exists,
+            "orgImageExists": org_exists,
+            "orgImagePath": str(org_image_path) if org_exists else "",
             "pathError": path_error,
             "contextImages": self.context_images(index),
         }

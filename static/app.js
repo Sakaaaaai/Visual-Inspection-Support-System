@@ -6,6 +6,8 @@ const state = {
   loading: false,
   currentRow: null,
   displayedImage: null,
+  imageVariant: "inf",
+  imageCacheKey: 0,
   zoomScale: 1,
   zoomX: 0,
   zoomY: 0,
@@ -48,10 +50,79 @@ function updateSummary(payload) {
   el("progressBar").style.width = payload.total ? `${payload.completed / payload.total * 100}%` : "0%";
 }
 
+function buildImageUrl(baseUrl, params = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      query.set(key, String(value));
+    }
+  });
+  const qs = query.toString();
+  return qs ? `${baseUrl}?${qs}` : baseUrl;
+}
+
+function canToggleOrg() {
+  return Boolean(
+    state.currentRow &&
+    state.displayedImage &&
+    state.displayedImage.isCurrent &&
+    state.currentRow.infImageExists &&
+    state.currentRow.orgImageExists
+  );
+}
+
+function updateOrgToggleUI() {
+  const row = state.currentRow;
+  const isCurrent = Boolean(state.displayedImage && state.displayedImage.isCurrent);
+  const hasInf = Boolean(row && row.infImageExists);
+  const hasOrg = Boolean(row && row.orgImageExists);
+  const showingOrg = isCurrent && ((hasInf && hasOrg && state.imageVariant === "org") || (!hasInf && hasOrg));
+
+  [el("toggleOrgButton"), el("zoomToggleOrgButton")].forEach((button) => {
+    if (!button) return;
+    if (!row || !isCurrent) {
+      button.disabled = true;
+      button.classList.remove("active");
+      button.setAttribute("aria-pressed", "false");
+      button.textContent = "元画像(枠なし)";
+      button.title = "判定対象の画像を表示中のみ切り替えできます";
+    } else if (!hasOrg) {
+      button.disabled = true;
+      button.classList.remove("active");
+      button.setAttribute("aria-pressed", "false");
+      button.textContent = "元画像なし";
+      button.title = "対応する元画像(org)が見つかりません";
+    } else if (!hasInf) {
+      button.disabled = true;
+      button.classList.add("active");
+      button.setAttribute("aria-pressed", "true");
+      button.textContent = "元画像のみ(枠なし)";
+      button.title = "解析画像(inf)がないため元画像を表示しています";
+    } else {
+      button.disabled = false;
+      button.classList.toggle("active", showingOrg);
+      button.setAttribute("aria-pressed", showingOrg ? "true" : "false");
+      button.innerHTML = showingOrg
+        ? '解析画像(枠あり) <kbd>O</kbd>'
+        : '元画像(枠なし) <kbd>O</kbd>';
+      button.title = showingOrg
+        ? "解析画像(枠あり)に切り替え (O)"
+        : "元画像(枠なし)に切り替え (O)";
+    }
+  });
+
+  el("orgVariantBadge").classList.toggle("hidden", !showingOrg);
+  el("zoomOrgBadge").classList.toggle("hidden", !showingOrg);
+}
+
 function renderRow(row, options = {}) {
   state.currentIndex = row.index;
   state.currentRow = row;
   state.dirty = false;
+  if (!options.keepVariant) {
+    state.imageVariant = "inf";
+    state.imageCacheKey = Date.now();
+  }
   el("positionBadge").textContent = `${(row.index + 1).toLocaleString()} / ${state.total.toLocaleString()}`;
   const statusMap = { reviewed: "確認済み", hold: "保留", pending: "未確認" };
   el("reviewBadge").textContent = statusMap[row.status] || "未確認";
@@ -68,27 +139,25 @@ function renderRow(row, options = {}) {
   if (!options.keepStatus) el("saveStatus").textContent = "";
 
   renderContextImages(row);
-  showDisplayedImage({
-    displayId: "current",
-    sourceUrl: `/api/image/${row.index}`,
-    filename: row.filename,
-    imagePath: row.imagePath,
-    imageExists: row.imageExists,
-    isCurrent: true,
-    error: row.pathError,
-  });
+  showCurrentImage({ preserveZoom: Boolean(options.keepVariant) });
 }
 
-function showDisplayedImage(item) {
+function showDisplayedImage(item, options = {}) {
   state.displayedImage = item;
   const image = el("animalImage");
   const imageError = el("imageError");
-  const source = `${item.sourceUrl}?v=${Date.now()}`;
+  const source = buildImageUrl(item.sourceUrl, {
+    variant: item.variant || "",
+    v: state.imageCacheKey || Date.now(),
+  });
   image.classList.toggle("hidden", !item.imageExists);
   imageError.classList.toggle("hidden", item.imageExists);
   el("referenceBadge").classList.toggle("hidden", item.isCurrent);
   el("returnCurrentButton").classList.toggle("hidden", item.isCurrent);
   el("zoomFileName").textContent = item.filename;
+  if (item.isCurrent) {
+    el("imagePath").textContent = item.imagePath || item.error || "画像パスを生成できません";
+  }
   if (item.imageExists) {
     image.src = source;
     el("zoomImage").src = source;
@@ -100,7 +169,10 @@ function showDisplayedImage(item) {
   document.querySelectorAll(".context-thumb").forEach((button) => {
     button.classList.toggle("active", button.dataset.displayId === item.displayId);
   });
-  resetZoom();
+  updateOrgToggleUI();
+  if (!options.preserveZoom) {
+    resetZoom();
+  }
 }
 
 function renderContextImages(row) {
@@ -128,26 +200,41 @@ function renderContextImages(row) {
     const status = item.detected ? "" : "未検出 ";
     frame.textContent = item.isCurrent ? `対象 ${item.capturedAt}` : `${status}${item.capturedAt}`;
     button.append(image, label, frame);
-    button.addEventListener("click", () => showDisplayedImage({
-      ...item,
-      displayId: item.isCurrent ? "current" : `context-${item.contextPosition}`,
-      sourceUrl,
-    }));
+    button.addEventListener("click", () => {
+      if (item.isCurrent) {
+        showCurrentImage();
+      } else {
+        showDisplayedImage({
+          ...item,
+          displayId: `context-${item.contextPosition}`,
+          sourceUrl,
+        });
+      }
+    });
     container.append(button);
   });
 }
 
-function showCurrentImage() {
-  if (!state.currentRow) return;
+function showCurrentImage(options = {}) {
+  const row = state.currentRow;
+  if (!row) return;
+  const useOrg = state.imageVariant === "org" && row.orgImageExists && row.infImageExists;
   showDisplayedImage({
     displayId: "current",
-    sourceUrl: `/api/image/${state.currentRow.index}`,
-    filename: state.currentRow.filename,
-    imagePath: state.currentRow.imagePath,
-    imageExists: state.currentRow.imageExists,
+    sourceUrl: `/api/image/${row.index}`,
+    variant: useOrg ? "org" : "",
+    filename: row.filename,
+    imagePath: useOrg ? row.orgImagePath : row.imagePath,
+    imageExists: useOrg ? row.orgImageExists : row.imageExists,
     isCurrent: true,
-    error: state.currentRow.pathError,
-  });
+    error: row.pathError,
+  }, options);
+}
+
+function toggleOrgImage() {
+  if (!canToggleOrg()) return;
+  state.imageVariant = state.imageVariant === "org" ? "inf" : "org";
+  showCurrentImage({ preserveZoom: true });
 }
 
 function applyZoom() {
@@ -255,7 +342,7 @@ async function saveCurrent(advance = false) {
       setBusy(false);
       await loadRow(nextIndex);
     } else {
-      renderRow(payload.row, { keepStatus: true });
+      renderRow(payload.row, { keepStatus: true, keepVariant: true });
     }
     return true;
   } catch (error) {
@@ -380,7 +467,9 @@ el("previousButton").addEventListener("click", () => moveTo(state.currentIndex -
 el("nextButton").addEventListener("click", () => moveTo(state.currentIndex + 1));
 el("nextIncompleteButton").addEventListener("click", nextIncomplete);
 el("nextHoldButton").addEventListener("click", nextHold);
-el("returnCurrentButton").addEventListener("click", showCurrentImage);
+el("returnCurrentButton").addEventListener("click", () => showCurrentImage());
+el("toggleOrgButton").addEventListener("click", toggleOrgImage);
+el("zoomToggleOrgButton").addEventListener("click", toggleOrgImage);
 el("zoomButton").addEventListener("click", () => {
   if (!el("zoomImage").src) return;
   resetZoom();
@@ -423,6 +512,9 @@ el("zoomViewport").addEventListener("pointercancel", stopZoomDrag);
 
 document.addEventListener("keydown", (event) => {
   if (el("reviewPanel").classList.contains("hidden") || state.loading) return;
+  const isEditable =
+    ["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName) ||
+    event.target.isContentEditable;
   if (event.ctrlKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     saveCurrent(false);
@@ -451,6 +543,18 @@ document.addEventListener("keydown", (event) => {
     changeZoom(0.5);
   } else if (el("zoomDialog").open && event.key === "-") {
     changeZoom(-0.5);
+  } else if (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.repeat &&
+    !event.isComposing &&
+    !isEditable &&
+    event.key.toLowerCase() === "o" &&
+    (el("zoomDialog").open || !el("singleMode").classList.contains("hidden"))
+  ) {
+    event.preventDefault();
+    toggleOrgImage();
   }
 });
 
