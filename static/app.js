@@ -14,6 +14,8 @@ const state = {
   zoomDragging: false,
   zoomPointerX: 0,
   zoomPointerY: 0,
+  brightness: 100,
+  contrast: 100,
 };
 
 const el = (id) => document.getElementById(id);
@@ -237,9 +239,51 @@ function toggleOrgImage() {
   showCurrentImage({ preserveZoom: true });
 }
 
+function applyImageFilter() {
+  const { brightness, contrast } = state;
+  const isDefault = brightness === 100 && contrast === 100;
+  const filterValue = isDefault ? "" : `brightness(${brightness}%) contrast(${contrast}%)`;
+  el("animalImage").style.filter = filterValue;
+  el("zoomImage").style.filter = filterValue;
+
+  document.querySelectorAll('[data-filter-control="brightness"]').forEach((input) => {
+    input.value = String(brightness);
+  });
+  document.querySelectorAll('[data-filter-control="contrast"]').forEach((input) => {
+    input.value = String(contrast);
+  });
+  document.querySelectorAll('[data-filter-value="brightness"]').forEach((span) => {
+    span.textContent = `${brightness}%`;
+  });
+  document.querySelectorAll('[data-filter-value="contrast"]').forEach((span) => {
+    span.textContent = `${contrast}%`;
+  });
+  document.querySelectorAll("[data-filter-reset]").forEach((button) => {
+    button.disabled = isDefault;
+  });
+}
+
+function setImageFilter(key, value) {
+  const [min, max] = key === "brightness" ? [50, 300] : [50, 200];
+  state[key] = Math.max(min, Math.min(max, Math.round(value)));
+  applyImageFilter();
+}
+
+function resetImageFilter() {
+  state.brightness = 100;
+  state.contrast = 100;
+  applyImageFilter();
+}
+
 function applyZoom() {
-  el("zoomImage").style.transform = `translate(${state.zoomX}px, ${state.zoomY}px) scale(${state.zoomScale})`;
-  el("zoomValue").textContent = `${Math.round(state.zoomScale * 100)}%`;
+  const transform = `translate(${state.zoomX}px, ${state.zoomY}px) scale(${state.zoomScale})`;
+  const zoomText = `${Math.round(state.zoomScale * 100)}%`;
+  el("animalImage").style.transform = transform;
+  el("zoomImage").style.transform = transform;
+  el("zoomValue").textContent = zoomText;
+  el("stageZoomValue").textContent = zoomText;
+  el("stageZoomValue").classList.toggle("active", state.zoomScale > 1);
+  el("imageStage").classList.toggle("zoomed", state.zoomScale > 1);
 }
 
 function resetZoom() {
@@ -256,6 +300,54 @@ function changeZoom(amount) {
     state.zoomY = 0;
   }
   applyZoom();
+}
+
+function bindZoomViewport(viewport, { toggleOnDblClick = false } = {}) {
+  viewport.addEventListener("wheel", (event) => {
+    if (!state.displayedImage?.imageExists) return;
+    event.preventDefault();
+    changeZoom(event.deltaY < 0 ? 0.5 : -0.5);
+  }, { passive: false });
+
+  viewport.addEventListener("dblclick", () => {
+    if (!state.displayedImage?.imageExists) return;
+    if (toggleOnDblClick && state.zoomScale === 1) changeZoom(1);
+    else resetZoom();
+  });
+
+  viewport.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || state.zoomScale === 1 || !state.displayedImage?.imageExists) return;
+    state.zoomDragging = true;
+    state.zoomPointerX = event.clientX;
+    state.zoomPointerY = event.clientY;
+    viewport.classList.add("dragging");
+    viewport.setPointerCapture(event.pointerId);
+  });
+
+  viewport.addEventListener("pointermove", (event) => {
+    if (!state.zoomDragging) return;
+    state.zoomX += event.clientX - state.zoomPointerX;
+    state.zoomY += event.clientY - state.zoomPointerY;
+    state.zoomPointerX = event.clientX;
+    state.zoomPointerY = event.clientY;
+    applyZoom();
+  });
+
+  function stopZoomDrag() {
+    if (!state.zoomDragging) return;
+    state.zoomDragging = false;
+    viewport.classList.remove("dragging");
+  }
+
+  viewport.addEventListener("pointerup", stopZoomDrag);
+  viewport.addEventListener("pointercancel", stopZoomDrag);
+  viewport.addEventListener("lostpointercapture", stopZoomDrag);
+}
+
+function isInputFocused(target) {
+  return Boolean(
+    target && (["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) || target.isContentEditable)
+  );
 }
 
 function updateCountState() {
@@ -476,85 +568,83 @@ el("zoomButton").addEventListener("click", () => {
   el("zoomDialog").showModal();
 });
 el("closeZoomButton").addEventListener("click", () => el("zoomDialog").close());
+el("zoomDialog").addEventListener("close", () => {
+  state.zoomDragging = false;
+  el("zoomViewport").classList.remove("dragging");
+  el("imageStage").classList.remove("dragging");
+  resetZoom();
+});
 el("zoomInButton").addEventListener("click", () => changeZoom(0.5));
 el("zoomOutButton").addEventListener("click", () => changeZoom(-0.5));
 el("zoomResetButton").addEventListener("click", resetZoom);
-el("zoomViewport").addEventListener("wheel", (event) => {
-  event.preventDefault();
-  changeZoom(event.deltaY < 0 ? 0.5 : -0.5);
-}, { passive: false });
-el("zoomViewport").addEventListener("dblclick", () => {
-  if (state.zoomScale === 1) changeZoom(1);
-  else resetZoom();
+bindZoomViewport(el("imageStage"));
+bindZoomViewport(el("zoomViewport"), { toggleOnDblClick: true });
+
+document.querySelectorAll("[data-filter-control]").forEach((input) => {
+  input.addEventListener("input", () => {
+    setImageFilter(input.dataset.filterControl, Number(input.value));
+  });
 });
-el("zoomViewport").addEventListener("pointerdown", (event) => {
-  if (state.zoomScale === 1) return;
-  state.zoomDragging = true;
-  state.zoomPointerX = event.clientX;
-  state.zoomPointerY = event.clientY;
-  el("zoomViewport").classList.add("dragging");
-  el("zoomViewport").setPointerCapture(event.pointerId);
+document.querySelectorAll("[data-filter-reset]").forEach((button) => {
+  button.addEventListener("click", resetImageFilter);
 });
-el("zoomViewport").addEventListener("pointermove", (event) => {
-  if (!state.zoomDragging) return;
-  state.zoomX += event.clientX - state.zoomPointerX;
-  state.zoomY += event.clientY - state.zoomPointerY;
-  state.zoomPointerX = event.clientX;
-  state.zoomPointerY = event.clientY;
-  applyZoom();
-});
-function stopZoomDrag() {
-  state.zoomDragging = false;
-  el("zoomViewport").classList.remove("dragging");
-}
-el("zoomViewport").addEventListener("pointerup", stopZoomDrag);
-el("zoomViewport").addEventListener("pointercancel", stopZoomDrag);
+applyImageFilter();
 
 document.addEventListener("keydown", (event) => {
   if (el("reviewPanel").classList.contains("hidden") || state.loading) return;
-  const isEditable =
-    ["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName) ||
-    event.target.isContentEditable;
+  const inputFocused = isInputFocused(event.target);
+  const singleVisible = !el("singleMode").classList.contains("hidden");
+  const zoomOpen = el("zoomDialog").open;
   if (event.ctrlKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     saveCurrent(false);
   } else if (event.key === "Enter" && event.target.tagName !== "BUTTON") {
     event.preventDefault();
     saveCurrent(true);
-  } else if (event.key === "ArrowLeft" && !["INPUT", "SELECT"].includes(event.target.tagName)) {
+  } else if (event.key === "ArrowLeft" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
       if (gridState.currentPage > 0) loadGrid(gridState.currentAnimal, gridState.currentPage - 1);
     } else {
       moveTo(state.currentIndex - 1);
     }
-  } else if (event.key === "ArrowRight" && !["INPUT", "SELECT"].includes(event.target.tagName)) {
+  } else if (event.key === "ArrowRight" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
       if (gridState.currentPage < gridState.totalPages - 1) loadGrid(gridState.currentAnimal, gridState.currentPage + 1);
     } else {
       moveTo(state.currentIndex + 1);
     }
-  } else if (event.key === "Escape" && el("zoomDialog").open) {
+  } else if (event.key === "Escape" && zoomOpen) {
     el("zoomDialog").close();
   } else if (event.key === "Escape" && !el("gridMode").classList.contains("hidden")) {
     gridState.checkedIndices.clear();
     document.querySelectorAll(".grid-card").forEach(c => c.classList.remove("checked"));
     updateBulkButtonLabel();
-  } else if (el("zoomDialog").open && (event.key === "+" || event.key === "=")) {
-    changeZoom(0.5);
-  } else if (el("zoomDialog").open && event.key === "-") {
-    changeZoom(-0.5);
-  } else if (
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.repeat &&
-    !event.isComposing &&
-    !isEditable &&
-    event.key.toLowerCase() === "o" &&
-    (el("zoomDialog").open || !el("singleMode").classList.contains("hidden"))
-  ) {
-    event.preventDefault();
-    toggleOrgImage();
+  } else if (!inputFocused && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing && (zoomOpen || singleVisible)) {
+    if (event.key === "+" || event.key === "=") {
+      if (state.displayedImage?.imageExists) {
+        event.preventDefault();
+        changeZoom(0.5);
+      }
+    } else if (event.key === "-") {
+      if (state.displayedImage?.imageExists) {
+        event.preventDefault();
+        changeZoom(-0.5);
+      }
+    } else if (event.key === "0") {
+      if (state.displayedImage?.imageExists) {
+        event.preventDefault();
+        resetZoom();
+      }
+    } else if (event.key === "[") {
+      event.preventDefault();
+      setImageFilter("brightness", state.brightness - 20);
+    } else if (event.key === "]") {
+      event.preventDefault();
+      setImageFilter("brightness", state.brightness + 20);
+    } else if (!event.repeat && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      toggleOrgImage();
+    }
   }
 });
 
