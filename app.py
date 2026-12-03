@@ -21,6 +21,27 @@ def _error(message: str, status: int = 400):
     return jsonify({"ok": False, "error": message}), status
 
 
+def _handle_save_error(exc: Exception, retry_hint: str = "もう一度保存してください。", keep_input_note: bool = False):
+    suffix = "入力内容は画面に残っています。" if keep_input_note else ""
+    if isinstance(exc, PermissionError):
+        winerror = getattr(exc, "winerror", None)
+        if winerror in (5, 32):
+            return _error(
+                "対象ExcelがMicrosoft Excelなどで開かれているため保存できません。"
+                f"対象Excelを閉じてから、{retry_hint}{suffix}"
+            )
+        return _error(f"保存先へのアクセスが拒否されました: {exc}")
+    if isinstance(exc, OSError):
+        winerror = getattr(exc, "winerror", None)
+        if winerror in (5, 32):
+            return _error(
+                "対象Excelまたは保存先フォルダが他のアプリで使用されています。"
+                f"Excelとエクスプローラーのプレビューを閉じてから、{retry_hint}{suffix}"
+            )
+        return _error(f"保存できませんでした: {exc}")
+    return _error(f"保存できませんでした: {exc}")
+
+
 def _require_session() -> AnimalWorkbook:
     if session is None:
         raise WorkbookFormatError("解析結果フォルダを先に開いてください。")
@@ -144,26 +165,8 @@ def save_review():
             book = _require_session()
             row = book.save_review(index_value, selected_animal, count)
             return jsonify({"ok": True, "row": row, **_summary(book)})
-    except PermissionError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象ExcelがMicrosoft Excelなどで開かれているため保存できません。"
-                "対象Excelを閉じてから、もう一度「保存して次へ」を押してください。"
-                "入力内容は画面に残っています。"
-            )
-        return _error(f"保存先へのアクセスが拒否されました: {exc}")
-    except OSError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象Excelまたは保存先フォルダが他のアプリで使用されています。"
-                "Excelとエクスプローラーのプレビューを閉じてから、もう一度保存してください。"
-                "入力内容は画面に残っています。"
-            )
-        return _error(f"保存できませんでした: {exc}")
-    except (TypeError, ValueError, WorkbookFormatError) as exc:
-        return _error(f"保存できませんでした: {exc}")
+    except (PermissionError, OSError, TypeError, ValueError, WorkbookFormatError) as exc:
+        return _handle_save_error(exc, retry_hint="もう一度「保存して次へ」を押してください。", keep_input_note=True)
 
 
 @app.get("/api/next-unreviewed/<int:index_value>")
@@ -274,24 +277,8 @@ def confirm_predictions():
             else:
                 confirmed_count = book.confirm_predictions_bulk(indices)
             return jsonify({"ok": True, "confirmed": confirmed_count, **_summary(book)})
-    except PermissionError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象ExcelがMicrosoft Excelなどで開かれているため保存できません。"
-                "対象Excelを閉じてから、もう一度保存してください。"
-            )
-        return _error(f"保存先へのアクセスが拒否されました: {exc}")
-    except OSError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象Excelまたは保存先フォルダが他のアプリで使用されています。"
-                "Excelとエクスプローラーのプレビューを閉じてから、もう一度保存してください。"
-            )
-        return _error(f"保存できませんでした: {exc}")
-    except (TypeError, ValueError, WorkbookFormatError) as exc:
-        return _error(f"保存できませんでした: {exc}")
+    except (PermissionError, OSError, TypeError, ValueError, WorkbookFormatError) as exc:
+        return _handle_save_error(exc)
 
 
 @app.post("/api/hold")
@@ -306,24 +293,27 @@ def hold_images():
             book = _require_session()
             confirmed_count = book.save_review_bulk(indices, "保留", "")
             return jsonify({"ok": True, "confirmed": confirmed_count, **_summary(book)})
-    except PermissionError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象ExcelがMicrosoft Excelなどで開かれているため保存できません。"
-                "対象Excelを閉じてから、もう一度保存してください。"
-            )
-        return _error(f"保存先へのアクセスが拒否されました: {exc}")
-    except OSError as exc:
-        winerror = getattr(exc, "winerror", None)
-        if winerror in (5, 32):
-            return _error(
-                "対象Excelまたは保存先フォルダが他のアプリで使用されています。"
-                "Excelとエクスプローラーのプレビューを閉じてから、もう一度保存してください。"
-            )
-        return _error(f"保存できませんでした: {exc}")
-    except (TypeError, ValueError, WorkbookFormatError) as exc:
-        return _error(f"保存できませんでした: {exc}")
+    except (PermissionError, OSError, TypeError, ValueError, WorkbookFormatError) as exc:
+        return _handle_save_error(exc)
+
+
+@app.post("/api/finalize")
+def finalize_summaries():
+    try:
+        with session_lock:
+            book = _require_session()
+            summary = _summary(book)
+            if summary["total"] <= 0 or summary["completed"] < summary["total"]:
+                return _error("未確認または保留の画像が残っているため確定できません。")
+            result = book.finalize_summaries()
+            return jsonify({
+                "ok": True,
+                "writtenFiles": result["writtenFiles"],
+                "backups": result["backups"],
+                **_summary(book),
+            })
+    except (PermissionError, OSError, TypeError, ValueError, WorkbookFormatError) as exc:
+        return _handle_save_error(exc, retry_hint="もう一度確定してください。")
 
 
 @atexit.register

@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Border, Side
 
 from animal_assistant.workbook import (
     AnimalWorkbook,
@@ -547,6 +548,320 @@ class WorkbookTests(unittest.TestCase):
                 opened = client.post("/api/open", json={"path": str(batch)})
                 self.assertEqual(opened.status_code, 400)
                 self.assertFalse(opened.get_json()["ok"])
+            finally:
+                if app_module.session is not None:
+                    app_module.session.close()
+                    app_module.session = None
+
+    def _make_finalize_batch(self, tmp_path: Path) -> Path:
+        batch = tmp_path / "003001_260721"
+        batch.mkdir(parents=True)
+        thin = Side(style="thin")
+        box = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+        all_headers = [
+            "bear（クマ）",
+            "boar（イノシシ）",
+            "racoondog（タヌキ）",
+            "man（ヒト）",
+            "car（クルマ）",
+            "maskedmusang（ハクビシン）",
+            "dog（イヌ）",
+            "cat（ネコ）",
+            "deer（シカ）",
+            "fox（キツネ）",
+            "serow（カモシカ）",
+            "rabbit（ウサギ）",
+            "craw（カラス）",
+            "monkey（サル）",
+            "badger（アナグマ）",
+            "racoon（アライグマ）",
+            "その他の鳥",
+            "その他の動物",
+            "不明",
+            "合計",
+        ]
+        summary_headers = [
+            "bear（クマ）",
+            "boar（イノシシ）",
+            "deer（シカ）",
+            "monkey（サル）",
+            "その他の鳥",
+            "その他の動物",
+            "不明",
+            "合計",
+        ]
+
+        # Build _all.xlsx
+        wb_all = Workbook()
+        ws_all = wb_all.active
+        ws_all.title = "Sheet"
+        ws_all["B2"] = "装置番号: 003001"
+        ws_all["D2"] = "解析日: 260721"
+        ws_all.merge_cells("D2:L2")
+        for col, text in enumerate(
+            ["ファイル名", "ファイル更新日時", "動物名", "目視による動物名", "数", "目視による数", "デバイス"],
+            2,
+        ):
+            ws_all.cell(3, col).value = text
+
+        rows = [
+            # (filename, pred_animal, manual_animal, pred_count, manual_count, device)
+            ("a01.jpg", "boar（イノシシ）", None, 1, 3, "装置"),
+            ("a02.jpg", "bear（クマ）", None, 2, None, "装置"),
+            ("a03.jpg", "craw（カラス）", None, 1, 4, "装置"),
+            ("a04.jpg", "fox（キツネ）", "racoondog（タヌキ）", 1, 2, "装置"),
+            ("a05.jpg", "car（クルマ）", None, 1, 2, "装置"),
+            ("a06.jpg", "deer（シカ）", "?", 1, 1, "装置"),
+            ("a07.jpg", "boar（イノシシ）", "いない", 2, None, "装置"),
+            ("a08.jpg", "man（ヒト）", "craw（カラス）", 1, 5, "装置"),
+            ("a09.jpg", "boar（イノシシ）", "man（ヒト）", 1, 3, "装置"),
+            ("b01.jpg", "monkey（サル）", None, 1, 2, "サーバー"),
+            ("b02.jpg", "badger（アナグマ）", None, 1, 3, "サーバー"),
+            ("b03.jpg", "serow（カモシカ）", None, 1, 1, "サーバー"),
+            ("b04.jpg", "fox（キツネ）", "?", 1, 2, "サーバー"),
+            ("b05.jpg", "man（ヒト）", "いない", 1, None, "サーバー"),
+        ]
+        for idx, (fn, pa, ma, pc, mc, dev) in enumerate(rows, 4):
+            ws_all.cell(idx, 2).value = fn
+            ws_all.cell(idx, 4).value = pa
+            ws_all.cell(idx, 5).value = ma
+            ws_all.cell(idx, 6).value = pc
+            ws_all.cell(idx, 7).value = mc
+            ws_all.cell(idx, 8).value = dev
+
+        base = 4 + len(rows) + 1
+        ws_all.cell(base, 2).value = "検出（装置）"
+        for offset, h in enumerate(all_headers):
+            ws_all.cell(base + 1, 2 + offset).value = h
+            ws_all.cell(base + 1, 2 + offset).border = box
+            ws_all.cell(base + 2, 2 + offset).value = 99
+            ws_all.cell(base + 2, 2 + offset).border = box
+            ws_all.cell(base + 3, 2 + offset).border = box
+
+        srv = base + 5
+        ws_all.cell(srv, 2).value = "検出（サーバー）"
+        for offset, h in enumerate(all_headers):
+            ws_all.cell(srv + 1, 2 + offset).value = h
+            ws_all.cell(srv + 1, 2 + offset).border = box
+            ws_all.cell(srv + 2, 2 + offset).value = 88
+            ws_all.cell(srv + 2, 2 + offset).border = box
+            ws_all.cell(srv + 3, 2 + offset).border = box
+
+        mail_all = srv + 5
+        ws_all.cell(mail_all, 2).value = "メール"
+        ws_all.cell(mail_all + 1, 2).value = "メール周知数"
+        ws_all.cell(mail_all + 1, 3).value = 2
+        ws_all.cell(mail_all + 3, 2).value = "追い払い"
+        ws_all.cell(mail_all + 4, 2).value = "走って逃げた"
+        ws_all.cell(mail_all + 5, 2).value = 1
+        wb_all.save(batch / "result_003001_260721_all.xlsx")
+        wb_all.close()
+
+        # Build result_003001_260721.xlsx (no 検出（サーバー） table)
+        wb_res = Workbook()
+        ws_res = wb_res.active
+        ws_res.title = "Sheet"
+        ws_res["B2"] = "装置番号: 003001"
+        ws_res["D2"] = "解析日: 260721"
+        ws_res.merge_cells("D2:I2")
+        ws_res.cell(3, 2).value = "ファイル名"
+        ws_res.cell(4, 2).value = "a01.jpg"
+        ws_res.cell(4, 4).value = "boar（イノシシ）"
+        ws_res.cell(4, 5).value = 1
+
+        ws_res.cell(6, 2).value = "検出（装置）"
+        for offset, h in enumerate(summary_headers):
+            ws_res.cell(7, 2 + offset).value = h
+            ws_res.cell(7, 2 + offset).border = box
+            ws_res.cell(8, 2 + offset).value = 77 if offset < 4 or offset == 7 else None
+            ws_res.cell(8, 2 + offset).border = box
+            ws_res.cell(9, 2 + offset).border = box
+
+        # Row 10 blank, Row 11 メール (with a merged note cell), Row 15 追い払い
+        ws_res.cell(11, 2).value = "メール"
+        ws_res.cell(11, 4).value = "備考"
+        ws_res.merge_cells("D11:E11")
+        ws_res.cell(12, 2).value = "メール周知数"
+        ws_res.cell(12, 2).border = box
+        ws_res.cell(12, 3).value = 2
+        ws_res.cell(12, 3).border = box
+        ws_res.cell(13, 2).value = "実際のメール周知数"
+        ws_res.cell(13, 2).border = box
+        ws_res.cell(13, 3).border = box
+        ws_res.cell(15, 2).value = "追い払い"
+        ws_res.cell(16, 2).value = "走って逃げた"
+        ws_res.cell(16, 2).border = box
+        ws_res.cell(17, 2).value = 4
+        ws_res.cell(17, 2).border = box
+        wb_res.save(batch / "result_003001_260721.xlsx")
+        wb_res.close()
+        return batch
+
+    def test_finalize_summaries_aggregates_shifts_and_is_idempotent(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = self._make_finalize_batch(Path(temporary))
+            book = AnimalWorkbook.open_batch(batch)
+            try:
+                first = book.finalize_summaries()
+                self.assertEqual(
+                    first["writtenFiles"],
+                    ["result_003001_260721_all.xlsx", "result_003001_260721.xlsx"],
+                )
+                self.assertEqual(len(first["backups"]), 2)
+                for b in first["backups"]:
+                    self.assertTrue(Path(b).is_file())
+
+                # Verify _all.xlsx
+                wb_all = load_workbook(batch / "result_003001_260721_all.xlsx")
+                ws_all = wb_all["Sheet"]
+                dev_row = next(r for r in range(1, ws_all.max_row + 1) if ws_all.cell(r, 2).value == "検出（装置）")
+                srv_row = next(r for r in range(1, ws_all.max_row + 1) if ws_all.cell(r, 2).value == "検出（サーバー）")
+                dev_vals = {ws_all.cell(dev_row + 1, c).value: ws_all.cell(dev_row + 2, c).value for c in range(2, 22)}
+                srv_vals = {ws_all.cell(srv_row + 1, c).value: ws_all.cell(srv_row + 2, c).value for c in range(2, 22)}
+
+                self.assertEqual(dev_vals["bear（クマ）"], 2)
+                self.assertEqual(dev_vals["boar（イノシシ）"], 3)
+                self.assertEqual(dev_vals["racoondog（タヌキ）"], 2)
+                self.assertIsNone(dev_vals["man（ヒト）"])
+                self.assertEqual(dev_vals["car（クルマ）"], 2)
+                self.assertEqual(dev_vals["craw（カラス）"], 4)
+                self.assertEqual(dev_vals["deer（シカ）"], 0)
+                self.assertIsNone(dev_vals["その他の鳥"])
+                self.assertIsNone(dev_vals["その他の動物"])
+                self.assertEqual(dev_vals["不明"], 1)
+                self.assertEqual(dev_vals["合計"], 14)
+
+                self.assertEqual(srv_vals["monkey（サル）"], 2)
+                self.assertEqual(srv_vals["badger（アナグマ）"], 3)
+                self.assertEqual(srv_vals["serow（カモシカ）"], 1)
+                self.assertIsNone(srv_vals["man（ヒト）"])
+                self.assertIsNone(srv_vals["その他の鳥"])
+                self.assertIsNone(srv_vals["その他の動物"])
+                self.assertEqual(srv_vals["不明"], 2)
+                self.assertEqual(srv_vals["合計"], 8)
+                # Verify untouched upper rows & mail/repel
+                self.assertEqual(ws_all.cell(4, 2).value, "a01.jpg")
+                mail_row_all = next(r for r in range(1, ws_all.max_row + 1) if ws_all.cell(r, 2).value == "メール")
+                self.assertEqual(ws_all.cell(mail_row_all + 1, 3).value, 2)
+                wb_all.close()
+
+                # Verify result_003001_260721.xlsx
+                wb_res = load_workbook(batch / "result_003001_260721.xlsx")
+                ws_res = wb_res["Sheet"]
+                self.assertEqual(ws_res.cell(4, 2).value, "a01.jpg")
+                res_dev_rows = [r for r in range(1, ws_res.max_row + 1) if ws_res.cell(r, 2).value == "検出（装置）"]
+                res_srv_rows = [r for r in range(1, ws_res.max_row + 1) if ws_res.cell(r, 2).value == "検出（サーバー）"]
+                self.assertEqual(res_dev_rows, [6])
+                self.assertEqual(res_srv_rows, [11])
+
+                res_dev_vals = {ws_res.cell(7, c).value: ws_res.cell(8, c).value for c in range(2, 10)}
+                res_srv_vals = {ws_res.cell(12, c).value: ws_res.cell(13, c).value for c in range(2, 10)}
+                self.assertEqual(
+                    res_dev_vals,
+                    {
+                        "bear（クマ）": 2,
+                        "boar（イノシシ）": 3,
+                        "deer（シカ）": 0,
+                        "monkey（サル）": 0,
+                        "その他の鳥": 4,
+                        "その他の動物": 2,
+                        "不明": 1,
+                        "合計": 12,
+                    },
+                )
+                self.assertEqual(
+                    res_srv_vals,
+                    {
+                        "bear（クマ）": 0,
+                        "boar（イノシシ）": 0,
+                        "deer（シカ）": 0,
+                        "monkey（サル）": 2,
+                        "その他の鳥": 0,
+                        "その他の動物": 4,
+                        "不明": 2,
+                        "合計": 8,
+                    },
+                )
+                # Styles copied to 検出（サーバー） table
+                self.assertEqual(ws_res.cell(12, 2).border.top.style, "thin")
+                self.assertEqual(ws_res.cell(13, 2).border.bottom.style, "thin")
+                # メール & 追い払い shifted down with merged cell and borders preserved
+                mail_row = next(r for r in range(1, ws_res.max_row + 1) if ws_res.cell(r, 2).value == "メール")
+                repel_row = next(r for r in range(1, ws_res.max_row + 1) if ws_res.cell(r, 2).value == "追い払い")
+                self.assertEqual(mail_row, 16)
+                self.assertEqual(ws_res.cell(mail_row, 4).value, "備考")
+                self.assertEqual(ws_res.cell(mail_row + 1, 3).value, 2)
+                self.assertEqual(ws_res.cell(mail_row + 1, 3).border.left.style, "thin")
+                self.assertEqual(repel_row, 20)
+                self.assertEqual(ws_res.cell(repel_row + 2, 2).value, 4)
+                merged_strs = {str(r) for r in ws_res.merged_cells.ranges}
+                self.assertIn("D2:I2", merged_strs)
+                self.assertIn("D16:E16", merged_strs)
+                first_max_row = ws_res.max_row
+                wb_res.close()
+
+                # 2nd finalize must not duplicate 検出（サーバー） or accumulate values
+                second = book.finalize_summaries()
+                self.assertEqual(second["writtenFiles"], first["writtenFiles"])
+                wb_res2 = load_workbook(batch / "result_003001_260721.xlsx")
+                ws_res2 = wb_res2["Sheet"]
+                res_srv_rows2 = [r for r in range(1, ws_res2.max_row + 1) if ws_res2.cell(r, 2).value == "検出（サーバー）"]
+                self.assertEqual(res_srv_rows2, [11])
+                self.assertEqual(ws_res2.max_row, first_max_row)
+                self.assertEqual(ws_res2.cell(13, 9).value, 8)
+                self.assertEqual(ws_res2.cell(16, 2).value, "メール")
+                wb_res2.close()
+            finally:
+                book.close()
+
+    def test_api_finalize_requires_100_percent_and_handles_lock(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = self._make_finalize_batch(Path(temporary))
+            client = app_module.app.test_client()
+            opened = client.post("/api/open", json={"path": str(batch)})
+            self.assertEqual(opened.status_code, 200)
+            try:
+                # Row index 1 (a02.jpg) has manual_count=None -> not 100% yet
+                not_ready = client.post("/api/finalize", json={})
+                self.assertEqual(not_ready.status_code, 400)
+                self.assertIn("未確認", not_ready.get_json()["error"])
+
+                # Put index 1 on hold -> still not 100%
+                held = client.post("/api/hold", json={"indices": [1]})
+                self.assertEqual(held.status_code, 200)
+                still_not_ready = client.post("/api/finalize", json={})
+                self.assertEqual(still_not_ready.status_code, 400)
+
+                # Save index 1 -> reaches 100%
+                saved = client.post(
+                    "/api/save",
+                    json={"index": 1, "animal": "bear（クマ）", "count": 2},
+                )
+                self.assertEqual(saved.status_code, 200)
+                self.assertEqual(saved.get_json()["completed"], saved.get_json()["total"])
+
+                # Simulate locked Excel file
+                orig_finalize = app_module.session.finalize_summaries
+                locked = PermissionError(32, "Sharing violation")
+                locked.winerror = 32
+                app_module.session.finalize_summaries = lambda: (_ for _ in ()).throw(locked)
+                try:
+                    locked_resp = client.post("/api/finalize", json={})
+                    self.assertEqual(locked_resp.status_code, 400)
+                    self.assertIn("対象Excelを閉じて", locked_resp.get_json()["error"])
+                finally:
+                    app_module.session.finalize_summaries = orig_finalize
+
+                # Finalize succeeds
+                ok_resp = client.post("/api/finalize", json={})
+                self.assertEqual(ok_resp.status_code, 200)
+                payload = ok_resp.get_json()
+                self.assertTrue(payload["ok"])
+                self.assertEqual(
+                    payload["writtenFiles"],
+                    ["result_003001_260721_all.xlsx", "result_003001_260721.xlsx"],
+                )
             finally:
                 if app_module.session is not None:
                     app_module.session.close()
