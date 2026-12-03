@@ -4,12 +4,14 @@ import os
 import re
 import shutil
 import tempfile
+from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from openpyxl import load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection
 
 
 ANIMAL_OPTIONS = (
@@ -34,6 +36,23 @@ ANIMAL_OPTIONS = (
 )
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp"}
+SKIPPED_PREDICTED_ANIMALS = frozenset({"man"})
+
+SUMMARY_DIRECT_CODES = {"bear", "boar", "deer", "monkey"}
+SUMMARY_OTHER_BIRD_CODES = {"craw"}
+SUMMARY_OTHER_ANIMAL_CODES = {
+    "racoondog",
+    "maskedmusang",
+    "dog",
+    "cat",
+    "fox",
+    "serow",
+    "rabbit",
+    "badger",
+    "racoon",
+}
+LABEL_DEVICE_DETECTION = "検出（装置）"
+LABEL_SERVER_DETECTION = "検出（サーバー）"
 
 
 class WorkbookFormatError(ValueError):
@@ -60,10 +79,275 @@ def _normalized(value: Any) -> str:
 
 def animal_code(value: Any) -> str:
     """Return the fixed folder code at the start of an animal label."""
-    match = re.match(r"\s*([A-Za-z]+)", _text(value))
-    if not match:
+    code = _safe_animal_code(value)
+    if not code:
         raise WorkbookFormatError(f"動物名から英語コードを取得できません: {_text(value) or '（空欄）'}")
-    return match.group(1).lower()
+    return code
+
+
+def _safe_animal_code(value: Any) -> str | None:
+    match = re.match(r"\s*([A-Za-z]+)", _text(value))
+    return match.group(1).lower() if match else None
+
+
+def _normalize_label(value: Any) -> str:
+    text = _text(value).replace("(", "（").replace(")", "）")
+    return re.sub(r"[\s　]+", "", text)
+
+
+def _create_timestamped_backup(path: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup = path.with_name(f"{path.stem}_backup_{stamp}{path.suffix}")
+    counter = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.stem}_backup_{stamp}_{counter}{path.suffix}")
+        counter += 1
+    shutil.copy2(path, backup)
+    return backup
+
+
+def _write_workbook_atomic(workbook: Any, path: Path) -> None:
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.stem}_",
+        suffix=path.suffix,
+        dir=path.parent,
+    )
+    os.close(fd)
+    temporary = Path(temporary_name)
+    try:
+        workbook.save(temporary)
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _copy_cell_style(src: Any, dst: Any) -> None:
+    if src.has_style:
+        dst.font = copy(src.font)
+        dst.fill = copy(src.fill)
+        dst.border = copy(src.border)
+        dst.alignment = copy(src.alignment)
+        dst.protection = copy(src.protection)
+        dst.number_format = src.number_format
+
+
+def _clear_cell(cell: Any) -> None:
+    cell.value = None
+    cell.font = Font()
+    cell.fill = PatternFill()
+    cell.border = Border()
+    cell.alignment = Alignment()
+    cell.protection = Protection()
+    cell.number_format = "General"
+
+
+def _has_border(cell: Any) -> bool:
+    border = cell.border
+    if border is None:
+        return False
+    return any(
+        side is not None and side.style is not None
+        for side in (border.left, border.right, border.top, border.bottom)
+    )
+
+
+def _is_blank_row(sheet: Any, row: int) -> bool:
+    return all(_text(sheet.cell(row, col).value) == "" for col in range(1, sheet.max_column + 1))
+
+
+def _is_empty_bordered_row(sheet: Any, row: int, start_col: int, end_col: int) -> bool:
+    if row > sheet.max_row or not _is_blank_row(sheet, row):
+        return False
+    return any(_has_border(sheet.cell(row, col)) for col in range(start_col, end_col + 1))
+
+
+def _shift_rows_down(sheet: Any, start_row: int, amount: int) -> None:
+    if amount <= 0 or start_row > sheet.max_row:
+        return
+    max_row = sheet.max_row
+    max_col = sheet.max_column
+
+    shifted_merges: list[tuple[int, int, int, int]] = []
+    for merged in list(sheet.merged_cells.ranges):
+        if merged.min_row >= start_row:
+            shifted_merges.append((
+                merged.min_row + amount,
+                merged.min_col,
+                merged.max_row + amount,
+                merged.max_col,
+            ))
+            sheet.unmerge_cells(str(merged))
+
+    for row in range(max_row, start_row - 1, -1):
+        dst_row = row + amount
+        if row in sheet.row_dimensions:
+            sheet.row_dimensions[dst_row].height = sheet.row_dimensions[row].height
+            sheet.row_dimensions[row].height = None
+        for col in range(1, max_col + 1):
+            src = sheet.cell(row, col)
+            dst = sheet.cell(dst_row, col)
+            dst.value = src.value
+            _copy_cell_style(src, dst)
+            _clear_cell(src)
+
+    for min_row, min_col, max_row_m, max_col_m in shifted_merges:
+        sheet.merge_cells(
+            start_row=min_row,
+            start_column=min_col,
+            end_row=max_row_m,
+            end_column=max_col_m,
+        )
+
+
+def _find_table_label_row(sheet: Any, label: str, label_col: int = 2) -> int | None:
+    target = _normalize_label(label)
+    for row in range(1, sheet.max_row + 1):
+        if _normalize_label(sheet.cell(row, label_col).value) == target:
+            return row
+    return None
+
+
+def _table_headers(sheet: Any, header_row: int, start_col: int = 2) -> list[tuple[int, str]]:
+    headers: list[tuple[int, str]] = []
+    for col in range(start_col, sheet.max_column + 1):
+        text = _text(sheet.cell(header_row, col).value)
+        if not text:
+            if headers:
+                break
+            continue
+        headers.append((col, text))
+    return headers
+
+
+def _write_summary_table(
+    sheet: Any,
+    label_row: int,
+    counts: dict[str, int],
+    mode: str,
+) -> dict[str, int | None]:
+    header_row = label_row + 1
+    value_row = label_row + 2
+    headers = _table_headers(sheet, header_row)
+    if not headers:
+        raise WorkbookFormatError(f"集計表の見出し行が見つかりません（行 {header_row}）。")
+
+    written: dict[str, int | None] = {}
+    row_total = 0
+    total_col: int | None = None
+    total_header: str | None = None
+
+    for col, header_text in headers:
+        norm = _normalize_label(header_text)
+        code = _safe_animal_code(header_text)
+        if norm == "合計":
+            total_col = col
+            total_header = header_text
+            continue
+
+        value: int | None
+        if mode == "all":
+            if code == "man":
+                value = None
+            elif code is not None:
+                value = counts.get(code, 0)
+            elif norm in ("その他の鳥", "その他の動物"):
+                value = None
+            elif norm == "不明":
+                value = counts.get("?", 0)
+            else:
+                continue
+        elif mode == "summary":
+            if code in SUMMARY_DIRECT_CODES:
+                value = counts.get(code, 0)
+            elif norm == "その他の鳥":
+                value = sum(counts.get(c, 0) for c in SUMMARY_OTHER_BIRD_CODES)
+            elif norm == "その他の動物":
+                value = sum(counts.get(c, 0) for c in SUMMARY_OTHER_ANIMAL_CODES)
+            elif norm == "不明":
+                value = counts.get("?", 0)
+            else:
+                continue
+        else:
+            raise ValueError(f"不正な集計モードです: {mode}")
+
+        sheet.cell(value_row, col).value = value
+        written[header_text] = value
+        if value is not None:
+            row_total += value
+
+    if total_col is not None and total_header is not None:
+        sheet.cell(value_row, total_col).value = row_total
+        written[total_header] = row_total
+
+    return written
+
+
+def _ensure_server_table_in_summary_sheet(sheet: Any, device_label_row: int) -> int:
+    existing = _find_table_label_row(sheet, LABEL_SERVER_DETECTION)
+    if existing is not None:
+        return existing
+
+    device_header_row = device_label_row + 1
+    device_value_row = device_label_row + 2
+    headers = _table_headers(sheet, device_header_row)
+    if not headers:
+        raise WorkbookFormatError("検出（装置）表の見出し行が見つかりません。")
+    end_col = headers[-1][0]
+
+    has_extra_row = _is_empty_bordered_row(sheet, device_value_row + 1, 2, end_col)
+    device_end_row = device_value_row + 1 if has_extra_row else device_value_row
+    table_height = device_end_row - device_label_row + 1
+
+    has_blank_after_device = (
+        device_end_row + 1 <= sheet.max_row and _is_blank_row(sheet, device_end_row + 1)
+    )
+    server_label_row = device_end_row + 2
+    if has_blank_after_device:
+        insert_at = server_label_row
+        shift_amount = table_height + 1
+    else:
+        insert_at = device_end_row + 1
+        shift_amount = table_height + 2
+
+    if insert_at <= sheet.max_row:
+        _shift_rows_down(sheet, insert_at, shift_amount)
+
+    device_label_text = _text(sheet.cell(device_label_row, 2).value)
+    server_label_text = (
+        "検出(サーバー)"
+        if "(" in device_label_text and "（" not in device_label_text
+        else LABEL_SERVER_DETECTION
+    )
+
+    for offset in range(table_height):
+        src_row = device_label_row + offset
+        dst_row = server_label_row + offset
+        if src_row in sheet.row_dimensions:
+            sheet.row_dimensions[dst_row].height = sheet.row_dimensions[src_row].height
+        for col in range(1, end_col + 1):
+            src_cell = sheet.cell(src_row, col)
+            dst_cell = sheet.cell(dst_row, col)
+            _copy_cell_style(src_cell, dst_cell)
+            if offset == 0:
+                dst_cell.value = server_label_text if col == 2 else None
+            elif offset == 1:
+                dst_cell.value = src_cell.value
+            else:
+                dst_cell.value = None
+
+    return server_label_row
+
+
+def is_review_target(predicted_animal: Any) -> bool:
+    """Return whether a row with the given AI-predicted animal requires manual review."""
+    text = _text(predicted_animal)
+    if not text:
+        return True
+    match = re.match(r"([A-Za-z]+)", text)
+    if match and match.group(1).lower() in SKIPPED_PREDICTED_ANIMALS:
+        return False
+    return True
 
 
 def device_folder(value: Any) -> str:
@@ -262,24 +546,32 @@ class AnimalWorkbook:
             )
         return catalogs
 
-    def image_candidates_for_row(self, excel_row: int) -> tuple[Path, ...]:
+    def image_candidates_for_row(self, excel_row: int, variant: str | None = None) -> tuple[Path, ...]:
         filename = _text(self.sheet.cell(excel_row, self.columns.filename).value)
         animal = animal_code(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
         device = device_folder(self.sheet.cell(excel_row, self.columns.device).value)
         base = self.batch_dir / device
         inf_folder = f"{self.device_number}_{self.analysis_date}_inf_{animal}"
         org_folder = f"{self.device_number}_{self.analysis_date}_org_{animal}"
+        if variant in (None, "", "default"):
+            folders: tuple[str, ...] = (inf_folder, org_folder)
+        elif variant == "inf":
+            folders = (inf_folder,)
+        elif variant == "org":
+            folders = (org_folder,)
+        else:
+            raise ValueError(f"不正な画像種別です: {variant}")
         source = Path(filename)
         alternate_suffixes = [suffix for suffix in (".jpg", ".jpeg", ".png") if suffix != source.suffix.lower()]
         names = [source.name, *(f"{source.stem}{suffix}" for suffix in alternate_suffixes)]
         return tuple(
             base / folder / name
-            for folder in (inf_folder, org_folder)
+            for folder in folders
             for name in names
         )
 
-    def image_path_for_row(self, excel_row: int) -> Path:
-        candidates = self.image_candidates_for_row(excel_row)
+    def image_path_for_row(self, excel_row: int, variant: str | None = None) -> Path:
+        candidates = self.image_candidates_for_row(excel_row, variant=variant)
         for candidate in candidates:
             if candidate.is_file():
                 return candidate
@@ -336,30 +628,65 @@ class AnimalWorkbook:
             raise IndexError("参考画像が範囲外です。")
         return entries[context_position][2]
 
+    def _resolve_row_images(self, excel_row: int, include_candidates: bool = True) -> dict[str, Any]:
+        path_error = None
+        inf_image_path = None
+        org_image_path = None
+        try:
+            image_path = self.image_path_for_row(excel_row)
+            inf_image_path = self.image_path_for_row(excel_row, variant="inf")
+            org_image_path = self.image_path_for_row(excel_row, variant="org")
+            if not image_path.is_file():
+                if include_candidates:
+                    candidates = self.image_candidates_for_row(excel_row)
+                    path_error = "画像が見つかりません。確認先: " + " / ".join(map(str, candidates))
+                else:
+                    path_error = "画像が見つかりません"
+        except WorkbookFormatError as exc:
+            image_path = None
+            path_error = str(exc)
+
+        inf_exists = bool(inf_image_path and inf_image_path.is_file())
+        org_exists = bool(org_image_path and org_image_path.is_file())
+        return {
+            "imageExists": bool(image_path and image_path.is_file()),
+            "imagePath": str(image_path) if image_path else "",
+            "infImageExists": inf_exists,
+            "orgImageExists": org_exists,
+            "orgImagePath": str(org_image_path) if org_exists else "",
+            "pathError": path_error,
+        }
+
+    def row_status(self, index: int) -> str:
+        excel_row = self.rows[index]
+        return get_status(
+            self.sheet.cell(excel_row, self.columns.manual_animal).value,
+            self.sheet.cell(excel_row, self.columns.manual_count).value,
+        )
+
     def row_data(self, index: int) -> dict[str, Any]:
         excel_row = self.rows[index]
         predicted_animal = _text(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
         predicted_count = self.sheet.cell(excel_row, self.columns.predicted_count).value
         manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
         manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
-        path_error = None
-        try:
-            image_path = self.image_path_for_row(excel_row)
-            if not image_path.is_file():
-                candidates = self.image_candidates_for_row(excel_row)
-                path_error = "画像が見つかりません。確認先: " + " / ".join(map(str, candidates))
-        except WorkbookFormatError as exc:
-            image_path = None
-            path_error = str(exc)
-
+        image_info = self._resolve_row_images(excel_row, include_candidates=True)
         status = get_status(manual_animal, manual_count)
         ui_selected_animal = predicted_animal if status == "hold" else (manual_animal or predicted_animal)
         displayed_count = "" if ui_selected_animal in ("いない", "保留") else (
             manual_count if manual_count not in (None, "") else predicted_count
         )
+        targets = self.review_target_indices()
+        try:
+            review_position: int | None = targets.index(index) + 1
+        except ValueError:
+            review_position = None
         return {
             "index": index,
             "excelRow": excel_row,
+            "prevIndex": self.adjacent_review_index(index, -1),
+            "nextIndex": self.adjacent_review_index(index, 1),
+            "reviewPosition": review_position,
             "filename": _text(self.sheet.cell(excel_row, self.columns.filename).value),
             "predictedAnimal": predicted_animal,
             "predictedCount": predicted_count,
@@ -367,18 +694,41 @@ class AnimalWorkbook:
             "selectedAnimal": ui_selected_animal,
             "manualCount": displayed_count,
             "status": status,
-            "imageExists": bool(image_path and image_path.is_file()),
-            "imagePath": str(image_path) if image_path else "",
-            "pathError": path_error,
+            **image_info,
             "contextImages": self.context_images(index),
         }
 
+    def is_review_target_row(self, index: int) -> bool:
+        excel_row = self.rows[index]
+        return is_review_target(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
+
+    def review_target_indices(self) -> list[int]:
+        return [index for index in range(len(self.rows)) if self.is_review_target_row(index)]
+
+    def review_target_count(self) -> int:
+        return len(self.review_target_indices())
+
+    def first_review_index(self) -> int | None:
+        targets = self.review_target_indices()
+        return targets[0] if targets else None
+
+    def adjacent_review_index(self, current_index: int, step: int) -> int | None:
+        if step == 0:
+            if 0 <= current_index < len(self.rows) and self.is_review_target_row(current_index):
+                return current_index
+            return None
+        indices = range(current_index + 1, len(self.rows)) if step > 0 else range(current_index - 1, -1, -1)
+        for index in indices:
+            if self.is_review_target_row(index):
+                return index
+        return None
+
     def completed_count(self) -> int:
         return sum(
-            1 for row in self.rows
+            1 for index in self.review_target_indices()
             if get_status(
-                self.sheet.cell(row, self.columns.manual_animal).value,
-                self.sheet.cell(row, self.columns.manual_count).value,
+                self.sheet.cell(self.rows[index], self.columns.manual_animal).value,
+                self.sheet.cell(self.rows[index], self.columns.manual_count).value,
             ) == "reviewed"
         )
 
@@ -386,6 +736,8 @@ class AnimalWorkbook:
         total = len(self.rows)
         for offset in range(1, total + 1):
             index = (current_index + offset) % total
+            if not self.is_review_target_row(index):
+                continue
             row = self.rows[index]
             status = get_status(
                 self.sheet.cell(row, self.columns.manual_animal).value,
@@ -396,9 +748,10 @@ class AnimalWorkbook:
         return None
 
     def rows_by_animal(self) -> dict[str, list[int]]:
-        """Group row indices by predicted animal name."""
+        """Group review-target row indices by predicted animal name."""
         groups: dict[str, list[int]] = {}
-        for index, excel_row in enumerate(self.rows):
+        for index in self.review_target_indices():
+            excel_row = self.rows[index]
             animal = _text(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
             if animal not in groups:
                 groups[animal] = []
@@ -412,14 +765,7 @@ class AnimalWorkbook:
         predicted_count = self.sheet.cell(excel_row, self.columns.predicted_count).value
         manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
         manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
-        path_error = None
-        try:
-            image_path = self.image_path_for_row(excel_row)
-            if not image_path.is_file():
-                path_error = "画像が見つかりません"
-        except WorkbookFormatError as exc:
-            image_path = None
-            path_error = str(exc)
+        image_info = self._resolve_row_images(excel_row, include_candidates=False)
         status = get_status(manual_animal, manual_count)
         return {
             "index": index,
@@ -427,8 +773,7 @@ class AnimalWorkbook:
             "predictedAnimal": predicted_animal,
             "predictedCount": predicted_count,
             "status": status,
-            "imageExists": bool(image_path and image_path.is_file()),
-            "pathError": path_error,
+            **image_info,
         }
 
     def confirm_prediction(self, index: int) -> None:
@@ -514,23 +859,142 @@ class AnimalWorkbook:
             raise
         return self.row_data(index)
 
+    def summary_workbook_path(self) -> Path | None:
+        stem = re.sub(r"_all$", "", self.path.stem, flags=re.I)
+        if stem == self.path.stem:
+            return None
+        return self.path.with_name(f"{stem}{self.path.suffix}")
+
+    def aggregate_counts(self) -> dict[str, dict[str, int]]:
+        totals: dict[str, dict[str, int]] = {"device": {}, "server": {}}
+        for row in self.rows:
+            predicted_animal = _text(self.sheet.cell(row, self.columns.predicted_animal).value)
+            manual_animal = _text(self.sheet.cell(row, self.columns.manual_animal).value)
+            final_animal = manual_animal or predicted_animal
+
+            if final_animal in ("", "いない", "保留"):
+                continue
+            if _safe_animal_code(predicted_animal) == "man" or _safe_animal_code(final_animal) == "man":
+                continue
+
+            if final_animal in ("?", "？"):
+                key = "?"
+            else:
+                code = _safe_animal_code(final_animal)
+                if not code:
+                    continue
+                key = code
+
+            manual_count = self.sheet.cell(row, self.columns.manual_count).value
+            predicted_count = self.sheet.cell(row, self.columns.predicted_count).value
+            raw_count = manual_count if manual_count not in (None, "") else predicted_count
+            if raw_count in (None, ""):
+                count_val = 0
+            elif isinstance(raw_count, (int, float)) and not isinstance(raw_count, bool):
+                count_val = int(raw_count)
+            else:
+                count_val = int(str(raw_count).strip())
+
+            device_key = device_folder(self.sheet.cell(row, self.columns.device).value)
+            totals[device_key][key] = totals[device_key].get(key, 0) + count_val
+        return totals
+
+    def finalize_summaries(self) -> dict[str, Any]:
+        counts = self.aggregate_counts()
+
+        all_device_row = _find_table_label_row(self.sheet, LABEL_DEVICE_DETECTION)
+        all_server_row = _find_table_label_row(self.sheet, LABEL_SERVER_DETECTION)
+        if all_device_row is None or all_server_row is None:
+            raise WorkbookFormatError(
+                f"{self.path.name} に「{LABEL_DEVICE_DETECTION}」または「{LABEL_SERVER_DETECTION}」の集計表が見つかりません。"
+            )
+
+        summary_path = self.summary_workbook_path()
+        summary_wb = None
+        summary_sheet = None
+        summary_device_row = None
+        try:
+            if summary_path is not None and summary_path.is_file():
+                summary_wb = load_workbook(
+                    summary_path,
+                    keep_vba=summary_path.suffix.lower() == ".xlsm",
+                    data_only=False,
+                )
+                summary_sheet = (
+                    summary_wb[self.sheet.title]
+                    if self.sheet.title in summary_wb.sheetnames
+                    else summary_wb.active
+                )
+                summary_device_row = _find_table_label_row(summary_sheet, LABEL_DEVICE_DETECTION)
+                if summary_device_row is None:
+                    raise WorkbookFormatError(
+                        f"{summary_path.name} に「{LABEL_DEVICE_DETECTION}」の集計表が見つかりません。"
+                    )
+
+            # Snapshot _all.xlsx value rows for rollback on save error
+            snapshot: list[tuple[int, int, Any]] = []
+            for label_row in (all_device_row, all_server_row):
+                val_row = label_row + 2
+                for col, _ in _table_headers(self.sheet, label_row + 1):
+                    snapshot.append((val_row, col, self.sheet.cell(val_row, col).value))
+
+            written_files: list[str] = []
+            backups: list[str] = []
+            written_tables: dict[str, dict[str, dict[str, int | None]]] = {}
+
+            try:
+                all_device_written = _write_summary_table(
+                    self.sheet, all_device_row, counts["device"], mode="all"
+                )
+                all_server_written = _write_summary_table(
+                    self.sheet, all_server_row, counts["server"], mode="all"
+                )
+                all_backup = _create_timestamped_backup(self.path)
+                if self.backup_path is None:
+                    self.backup_path = all_backup
+                _write_workbook_atomic(self.workbook, self.path)
+            except Exception:
+                for r, c, old_val in snapshot:
+                    self.sheet.cell(r, c).value = old_val
+                raise
+
+            written_files.append(self.path.name)
+            backups.append(str(all_backup))
+            written_tables[self.path.name] = {
+                "device": all_device_written,
+                "server": all_server_written,
+            }
+
+            if summary_wb is not None and summary_sheet is not None and summary_path is not None and summary_device_row is not None:
+                summary_device_written = _write_summary_table(
+                    summary_sheet, summary_device_row, counts["device"], mode="summary"
+                )
+                summary_server_row = _ensure_server_table_in_summary_sheet(
+                    summary_sheet, summary_device_row
+                )
+                summary_server_written = _write_summary_table(
+                    summary_sheet, summary_server_row, counts["server"], mode="summary"
+                )
+                summary_backup = _create_timestamped_backup(summary_path)
+                _write_workbook_atomic(summary_wb, summary_path)
+                written_files.append(summary_path.name)
+                backups.append(str(summary_backup))
+                written_tables[summary_path.name] = {
+                    "device": summary_device_written,
+                    "server": summary_server_written,
+                }
+
+            return {
+                "writtenFiles": written_files,
+                "backups": backups,
+                "counts": counts,
+                "tables": written_tables,
+            }
+        finally:
+            if summary_wb is not None:
+                summary_wb.close()
+
     def _save_atomic(self) -> None:
         if self.backup_path is None:
-            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup = self.path.with_name(f"{self.path.stem}_backup_{stamp}{self.path.suffix}")
-            shutil.copy2(self.path, backup)
-            self.backup_path = backup
-
-        fd, temporary_name = tempfile.mkstemp(
-            prefix=f".{self.path.stem}_",
-            suffix=self.path.suffix,
-            dir=self.path.parent,
-        )
-        os.close(fd)
-        temporary = Path(temporary_name)
-        try:
-            self.workbook.save(temporary)
-            os.replace(temporary, self.path)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
+            self.backup_path = _create_timestamped_backup(self.path)
+        _write_workbook_atomic(self.workbook, self.path)

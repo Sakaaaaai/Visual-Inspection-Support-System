@@ -12,9 +12,12 @@
       <p class="eyebrow">ANIMAL IMAGE REVIEW</p>
       <h1>目視確認アシスト</h1>
     </div>
-    <div id="progressBlock" class="progress-block hidden">
-      <span id="progressText">0 / 0 件確認済み</span>
-      <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+    <div class="header-actions">
+      <div id="progressBlock" class="progress-block hidden">
+        <span id="progressText">0 / 0 件確認済み</span>
+        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+      </div>
+      <button id="finalizeButton" class="button primary finalize-header-btn hidden" type="button">確定</button>
     </div>
   </header>
 
@@ -50,15 +53,33 @@
       <div id="singleMode" class="review-grid">
         <section class="image-card">
           <div class="image-toolbar">
-            <div>
+            <div class="toolbar-badges">
               <span id="positionBadge" class="badge">1 / 1</span>
               <span id="reviewBadge" class="badge status">未確認</span>
               <span id="referenceBadge" class="badge reference hidden">参考画像</span>
+              <span id="orgVariantBadge" class="badge variant-org hidden">元画像(枠なし)</span>
             </div>
-            <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            <button id="toggleOrgButton" class="toolbar-toggle" type="button" aria-pressed="false" disabled>元画像なし</button>
+            <div class="image-adjust-controls">
+              <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+                <span>明るさ</span>
+                <input id="brightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+                <span class="adjust-value" data-filter-value="brightness">100%</span>
+              </label>
+              <label class="adjust-field" title="コントラスト調整">
+                <span>コントラスト</span>
+                <input id="contrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+                <span class="adjust-value" data-filter-value="contrast">100%</span>
+              </label>
+              <button id="resetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+            </div>
+            <div class="toolbar-zoom-actions">
+              <span id="stageZoomValue" class="zoom-readout" title="ホイールで拡大・ドラッグで移動・ダブルクリックでリセット">100%</span>
+              <button id="zoomButton" class="text-button" type="button">画像を拡大</button>
+            </div>
           </div>
           <div id="imageStage" class="image-stage">
-            <img id="animalImage" alt="確認対象画像">
+            <img id="animalImage" alt="確認対象画像" draggable="false">
             <div id="imageError" class="image-error hidden">
               <strong>画像を表示できません</strong>
               <span id="imageErrorText"></span>
@@ -91,7 +112,13 @@
           <div class="divider"></div>
 
           <p class="section-label">目視結果</p>
-          <label class="field-label" for="animalSelect">動物名</label>
+          <div class="field-label-row">
+            <label class="field-label" for="animalSelect">動物名</label>
+            <span class="shortcut-hints" aria-label="ショートカットキー">
+              <span class="shortcut-chip"><kbd>/</kbd> = ?</span>
+              <span class="shortcut-chip"><kbd>X</kbd> = いない</span>
+            </span>
+          </div>
           <select id="animalSelect"></select>
           <p class="field-hint">予測と同じ場合、Excelの目視動物名は空欄で保存されます。</p>
 
@@ -116,9 +143,48 @@
       </div>
 
       <div id="gridMode" class="grid-mode hidden">
-        <aside id="animalSidebar" class="animal-sidebar"></aside>
+        <aside id="animalSidebar" class="animal-sidebar" aria-label="動物一覧">
+          <div class="animal-sidebar-header">
+            <span class="animal-sidebar-title">動物</span>
+            <button id="toggleAnimalSidebarButton" class="animal-sidebar-toggle" type="button" aria-expanded="true" aria-controls="animalSidebarList" aria-label="動物バーを閉じる" title="動物バーを閉じる">◀</button>
+          </div>
+          <div id="animalSidebarList" class="animal-sidebar-list"></div>
+        </aside>
         <div class="grid-main">
           <p id="gridError" class="error-message hidden"></p>
+          <section id="gridPreview" class="grid-preview hidden">
+            <div class="image-toolbar grid-preview-toolbar">
+              <div class="toolbar-badges">
+                <strong id="gridPreviewFileName" class="grid-preview-filename"></strong>
+                <span id="gridPreviewStatusBadge" class="badge status">未確認</span>
+                <span id="gridPreviewOrgBadge" class="badge variant-org hidden">元画像(枠なし)</span>
+              </div>
+              <button id="gridPreviewToggleOrgButton" class="toolbar-toggle" type="button" aria-pressed="false" disabled>元画像なし</button>
+              <div class="image-adjust-controls">
+                <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+                  <span>明るさ</span>
+                  <input id="gridBrightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+                  <span class="adjust-value" data-filter-value="brightness">100%</span>
+                </label>
+                <label class="adjust-field" title="コントラスト調整">
+                  <span>コントラスト</span>
+                  <input id="gridContrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+                  <span class="adjust-value" data-filter-value="contrast">100%</span>
+                </label>
+                <button id="gridResetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+              </div>
+              <div class="toolbar-zoom-actions">
+                <span id="gridPreviewZoomValue" class="zoom-readout" title="ホイールで拡大・ドラッグで移動・ダブルクリックでリセット">100%</span>
+              </div>
+            </div>
+            <div id="gridPreviewStage" class="image-stage grid-preview-stage">
+              <img id="gridPreviewImage" alt="プレビュー画像" draggable="false">
+              <div id="gridPreviewError" class="image-error hidden">
+                <strong>画像を表示できません</strong>
+                <span id="gridPreviewErrorText"></span>
+              </div>
+            </div>
+          </section>
           <div id="imageGrid" class="image-grid"></div>
           <div id="gridPagination" class="grid-pagination"></div>
         </div>
@@ -170,19 +236,60 @@
 
   <dialog id="zoomDialog">
     <div class="zoom-toolbar">
-      <span id="zoomFileName">拡大画像</span>
+      <div class="zoom-title">
+        <span id="zoomFileName">拡大画像</span>
+        <span id="zoomOrgBadge" class="badge variant-org hidden">元画像(枠なし)</span>
+      </div>
       <div class="zoom-controls">
-        <button id="zoomOutButton" type="button" aria-label="縮小">−</button>
-        <span id="zoomValue">100%</span>
-        <button id="zoomInButton" type="button" aria-label="拡大">＋</button>
-        <button id="zoomResetButton" type="button">全体表示</button>
-        <button id="closeZoomButton" type="button" aria-label="閉じる">×</button>
+        <button id="zoomToggleOrgButton" class="zoom-toggle-org" type="button" aria-pressed="false" disabled>元画像なし</button>
+        <div class="zoom-divider" aria-hidden="true"></div>
+        <div class="image-adjust-controls zoom-adjust">
+          <label class="adjust-field" title="明るさ調整（[ / ] キー）">
+            <span>明るさ</span>
+            <input id="zoomBrightnessRange" class="adjust-slider" type="range" min="50" max="300" step="10" value="100" data-filter-control="brightness" aria-label="明るさ">
+            <span class="adjust-value" data-filter-value="brightness">100%</span>
+          </label>
+          <label class="adjust-field" title="コントラスト調整">
+            <span>コントラスト</span>
+            <input id="zoomContrastRange" class="adjust-slider" type="range" min="50" max="200" step="10" value="100" data-filter-control="contrast" aria-label="コントラスト">
+            <span class="adjust-value" data-filter-value="contrast">100%</span>
+          </label>
+          <button id="zoomResetFilterButton" class="toolbar-mini-button" type="button" data-filter-reset disabled>リセット</button>
+        </div>
+        <div class="zoom-divider" aria-hidden="true"></div>
+        <div class="zoom-buttons">
+          <button id="zoomOutButton" type="button" aria-label="縮小">−</button>
+          <span id="zoomValue">100%</span>
+          <button id="zoomInButton" type="button" aria-label="拡大">＋</button>
+          <button id="zoomResetButton" type="button">全体表示</button>
+          <button id="closeZoomButton" type="button" aria-label="閉じる">×</button>
+        </div>
       </div>
     </div>
     <div id="zoomViewport" class="zoom-viewport">
       <img id="zoomImage" alt="拡大画像" draggable="false">
     </div>
-    <p class="zoom-help">マウスホイールで拡大・縮小、拡大後はドラッグして移動できます。ダブルクリックでも拡大できます。</p>
+    <p class="zoom-help">マウスホイールやダブルクリックで拡大・縮小、ドラッグで移動でき、Oキーで元画像(枠なし)へ切り替え、明るさ・コントラスト調整はメイン画面と連動します。</p>
+  </dialog>
+
+  <dialog id="finalizeDialog" class="confirm-dialog" aria-labelledby="finalizeDialogTitle">
+    <div class="confirm-dialog-body">
+      <p class="section-label">集計表の確定</p>
+      <h2 id="finalizeDialogTitle">確定しますか？</h2>
+      <p id="finalizeDialogMessage" class="confirm-dialog-message">
+        確認済みの目視結果を集計し、Excel の集計表へ書き込みます（書き込み前にバックアップを作成します）。
+      </p>
+      <div id="finalizeResult" class="finalize-result hidden">
+        <p class="finalize-result-label">書き込んだファイル:</p>
+        <ul id="finalizeFileList" class="finalize-file-list"></ul>
+      </div>
+      <p id="finalizeError" class="error-message hidden"></p>
+      <div class="confirm-dialog-actions">
+        <button id="finalizeCancelButton" class="button secondary" type="button">あとで</button>
+        <button id="finalizeConfirmButton" class="button primary" type="button">確定する</button>
+        <button id="finalizeCloseButton" class="button primary hidden" type="button">閉じる</button>
+      </div>
+    </div>
   </dialog>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
