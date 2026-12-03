@@ -521,11 +521,8 @@ class WorkbookTests(unittest.TestCase):
                 animals = client.get("/api/animals").get_json()["gridAnimals"]
                 names = [item["name"] for item in animals]
                 self.assertNotIn("man（ヒト）", names)
-                self.assertEqual(animals[0], {"name": "すべて", "total": 1, "reviewed": 0})
-
-                grid_all = client.get("/api/grid/すべて").get_json()
-                self.assertEqual(grid_all["totalImages"], 1)
-                self.assertEqual([r["index"] for r in grid_all["rows"]], [1])
+                self.assertNotIn("すべて", names)
+                self.assertEqual([r["index"] for r in client.get("/api/grid/serow（カモシカ）").get_json()["rows"]], [1])
 
                 self.assertEqual(client.get("/api/next-unreviewed/0").get_json()["index"], 1)
                 self.assertIsNone(client.get("/api/next-hold/1").get_json()["index"])
@@ -862,6 +859,64 @@ class WorkbookTests(unittest.TestCase):
                     payload["writtenFiles"],
                     ["result_003001_260721_all.xlsx", "result_003001_260721.xlsx"],
                 )
+            finally:
+                if app_module.session is not None:
+                    app_module.session.close()
+                    app_module.session = None
+
+    def test_api_animals_omits_all_and_grid_includes_variant_flags(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            batch = make_batch(Path(temporary))
+            workbook_path = batch / "result_003001_260721_all.xlsx"
+            excel = load_workbook(workbook_path)
+            sheet = excel.active
+            sheet.cell(5, 2).value = "003_001_boar.jpg"
+            sheet.cell(5, 4).value = "boar（イノシシ）"
+            sheet.cell(5, 6).value = 1
+            sheet.cell(5, 7).value = 1
+            sheet.cell(5, 8).value = "サーバー"
+            excel.save(workbook_path)
+            excel.close()
+
+            boar_dir = batch / "server" / "003001_260721_inf_boar"
+            boar_dir.mkdir()
+            (boar_dir / "003_001_boar.jpg").write_bytes(b"boar-inf")
+            org_serow = batch / "server" / "003001_260721_org_serow"
+            org_serow.mkdir()
+            (org_serow / "003_001_test.jpg").write_bytes(b"serow-org")
+
+            client = app_module.app.test_client()
+            opened = client.post("/api/open", json={"path": str(batch)})
+            self.assertEqual(opened.status_code, 200)
+            try:
+                animals_resp = client.get("/api/animals")
+                self.assertEqual(animals_resp.status_code, 200)
+                grid_animals = animals_resp.get_json()["gridAnimals"]
+                self.assertEqual(
+                    grid_animals,
+                    [
+                        {"name": "serow（カモシカ）", "total": 1, "reviewed": 0},
+                        {"name": "boar（イノシシ）", "total": 1, "reviewed": 1},
+                    ],
+                )
+                self.assertNotIn("すべて", [item["name"] for item in grid_animals])
+
+                all_grid = client.get("/api/grid/すべて").get_json()
+                self.assertEqual(all_grid["totalImages"], 0)
+                self.assertEqual(all_grid["rows"], [])
+
+                serow_grid = client.get("/api/grid/serow（カモシカ）").get_json()
+                self.assertEqual(serow_grid["totalImages"], 1)
+                row = serow_grid["rows"][0]
+                self.assertTrue(row["imageExists"])
+                self.assertTrue(row["infImageExists"])
+                self.assertTrue(row["orgImageExists"])
+                self.assertTrue(row["orgImagePath"].endswith("003_001_test.jpg"))
+
+                boar_grid = client.get("/api/grid/boar（イノシシ）").get_json()
+                self.assertEqual(boar_grid["totalImages"], 1)
+                self.assertTrue(boar_grid["rows"][0]["infImageExists"])
+                self.assertFalse(boar_grid["rows"][0]["orgImageExists"])
             finally:
                 if app_module.session is not None:
                     app_module.session.close()

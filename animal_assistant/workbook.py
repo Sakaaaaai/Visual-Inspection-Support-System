@@ -628,12 +628,7 @@ class AnimalWorkbook:
             raise IndexError("参考画像が範囲外です。")
         return entries[context_position][2]
 
-    def row_data(self, index: int) -> dict[str, Any]:
-        excel_row = self.rows[index]
-        predicted_animal = _text(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
-        predicted_count = self.sheet.cell(excel_row, self.columns.predicted_count).value
-        manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
-        manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
+    def _resolve_row_images(self, excel_row: int, include_candidates: bool = True) -> dict[str, Any]:
         path_error = None
         inf_image_path = None
         org_image_path = None
@@ -642,14 +637,40 @@ class AnimalWorkbook:
             inf_image_path = self.image_path_for_row(excel_row, variant="inf")
             org_image_path = self.image_path_for_row(excel_row, variant="org")
             if not image_path.is_file():
-                candidates = self.image_candidates_for_row(excel_row)
-                path_error = "画像が見つかりません。確認先: " + " / ".join(map(str, candidates))
+                if include_candidates:
+                    candidates = self.image_candidates_for_row(excel_row)
+                    path_error = "画像が見つかりません。確認先: " + " / ".join(map(str, candidates))
+                else:
+                    path_error = "画像が見つかりません"
         except WorkbookFormatError as exc:
             image_path = None
             path_error = str(exc)
 
         inf_exists = bool(inf_image_path and inf_image_path.is_file())
         org_exists = bool(org_image_path and org_image_path.is_file())
+        return {
+            "imageExists": bool(image_path and image_path.is_file()),
+            "imagePath": str(image_path) if image_path else "",
+            "infImageExists": inf_exists,
+            "orgImageExists": org_exists,
+            "orgImagePath": str(org_image_path) if org_exists else "",
+            "pathError": path_error,
+        }
+
+    def row_status(self, index: int) -> str:
+        excel_row = self.rows[index]
+        return get_status(
+            self.sheet.cell(excel_row, self.columns.manual_animal).value,
+            self.sheet.cell(excel_row, self.columns.manual_count).value,
+        )
+
+    def row_data(self, index: int) -> dict[str, Any]:
+        excel_row = self.rows[index]
+        predicted_animal = _text(self.sheet.cell(excel_row, self.columns.predicted_animal).value)
+        predicted_count = self.sheet.cell(excel_row, self.columns.predicted_count).value
+        manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
+        manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
+        image_info = self._resolve_row_images(excel_row, include_candidates=True)
         status = get_status(manual_animal, manual_count)
         ui_selected_animal = predicted_animal if status == "hold" else (manual_animal or predicted_animal)
         displayed_count = "" if ui_selected_animal in ("いない", "保留") else (
@@ -673,12 +694,7 @@ class AnimalWorkbook:
             "selectedAnimal": ui_selected_animal,
             "manualCount": displayed_count,
             "status": status,
-            "imageExists": bool(image_path and image_path.is_file()),
-            "imagePath": str(image_path) if image_path else "",
-            "infImageExists": inf_exists,
-            "orgImageExists": org_exists,
-            "orgImagePath": str(org_image_path) if org_exists else "",
-            "pathError": path_error,
+            **image_info,
             "contextImages": self.context_images(index),
         }
 
@@ -749,14 +765,7 @@ class AnimalWorkbook:
         predicted_count = self.sheet.cell(excel_row, self.columns.predicted_count).value
         manual_animal = _text(self.sheet.cell(excel_row, self.columns.manual_animal).value)
         manual_count = self.sheet.cell(excel_row, self.columns.manual_count).value
-        path_error = None
-        try:
-            image_path = self.image_path_for_row(excel_row)
-            if not image_path.is_file():
-                path_error = "画像が見つかりません"
-        except WorkbookFormatError as exc:
-            image_path = None
-            path_error = str(exc)
+        image_info = self._resolve_row_images(excel_row, include_candidates=False)
         status = get_status(manual_animal, manual_count)
         return {
             "index": index,
@@ -764,8 +773,7 @@ class AnimalWorkbook:
             "predictedAnimal": predicted_animal,
             "predictedCount": predicted_count,
             "status": status,
-            "imageExists": bool(image_path and image_path.is_file()),
-            "pathError": path_error,
+            **image_info,
         }
 
     def confirm_prediction(self, index: int) -> None:

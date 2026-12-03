@@ -483,9 +483,9 @@ dialog.confirm-dialog {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  grid-template-columns: 195px minmax(0, 1fr) 265px;
   grid-template-rows: minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   margin-top: 10px;
 }
 
@@ -504,8 +504,9 @@ dialog.confirm-dialog {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   width: 100%;
-  padding: 10px 16px;
+  padding: 10px 14px;
   border: none;
   color: var(--ink);
   background: transparent;
@@ -514,6 +515,13 @@ dialog.confirm-dialog {
   cursor: pointer;
   text-align: left;
   transition: background .12s ease;
+}
+
+.animal-sidebar-item > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .animal-sidebar-item:hover { background: var(--surface-2); }
@@ -543,11 +551,89 @@ dialog.confirm-dialog {
   border-radius: 16px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  padding: 14px 18px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+/* ── Grid Large Preview ── */
+.grid-preview {
+  flex: 0 0 64%;
+  min-height: 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  overflow: hidden;
+}
+
+.grid-preview-toolbar {
+  min-height: 36px;
+  padding: 4px 10px;
+  gap: 4px 8px;
+  background: var(--surface);
+}
+
+.grid-preview-toolbar input[type="range"].adjust-slider {
+  width: 56px;
+}
+
+.grid-preview-filename {
+  max-width: 170px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid-preview-stage {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.grid-main.has-preview .image-grid {
+  gap: 8px;
+  padding: 2px 0;
+  grid-template-rows: repeat(var(--grid-rows, 3), minmax(76px, 1fr));
+}
+
+.grid-main.has-preview .grid-card-info {
+  padding: 4px 6px;
+}
+
+.grid-main.has-preview .grid-card-checkbox {
+  top: 5px;
+  left: 5px;
+  width: 20px;
+  height: 20px;
+}
+
+.grid-main.has-preview .grid-card-badge {
+  top: 5px;
+  right: 5px;
+  padding: 2px 6px;
+}
+
+.grid-main.has-preview .grid-card-check {
+  width: 34px;
+  height: 34px;
+}
+
+.grid-main.has-preview .grid-card-check svg {
+  width: 20px;
+  height: 20px;
+}
+
+.grid-mode .input-card .button {
+  padding: 8px 10px;
+  font-size: 13px;
 }
 
 .grid-toolbar {
@@ -635,6 +721,23 @@ dialog.confirm-dialog {
 .grid-card.on-hold {
   border-color: var(--orange);
   opacity: .9;
+}
+
+.grid-card.previewing {
+  opacity: 1;
+  border-color: var(--green-light);
+  box-shadow: 0 0 0 2px var(--green-light), 0 6px 18px rgba(0, 0, 0, .5);
+}
+
+.grid-card.previewing .grid-card-info {
+  background: var(--green);
+  border-top-color: var(--green);
+}
+
+.grid-card.previewing .grid-card-info .grid-card-animal,
+.grid-card.previewing .grid-card-info .grid-card-count {
+  color: var(--on-green);
+  font-weight: 800;
 }
 
 .grid-card-image {
@@ -788,9 +891,12 @@ dialog.confirm-dialog {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding-top: 12px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
-  margin-top: auto;
+}
+
+.grid-pagination:empty {
+  display: none;
 }
 
 .grid-pagination .page-btn {
@@ -873,7 +979,25 @@ dialog.confirm-dialog {
     display: none;
   }
   .grid-mode {
-    grid-template-columns: 160px minmax(0, 1fr) 230px;
+    grid-template-columns: 155px minmax(0, 1fr) 225px;
+    gap: 10px;
+  }
+  .grid-main {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .grid-preview {
+    flex-basis: 60%;
+    min-height: 200px;
+  }
+  .grid-preview-filename {
+    max-width: 120px;
+  }
+  .grid-main.has-preview .image-grid {
+    grid-template-rows: repeat(var(--grid-rows, 3), minmax(70px, 1fr));
+  }
+  .grid-mode .input-card .button {
+    font-size: 12px;
   }
 }
 
@@ -902,6 +1026,10 @@ dialog.confirm-dialog {
   .grid-mode .grid-main {
     flex: 0 0 auto;
     overflow: visible;
+  }
+  .grid-mode .grid-preview {
+    flex: 0 0 auto;
+    height: 280px;
   }
   .grid-mode .image-grid {
     flex: none;
