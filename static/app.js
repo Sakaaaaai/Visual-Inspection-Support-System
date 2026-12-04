@@ -52,6 +52,11 @@ function updateSummary(payload) {
   el("workbookName").textContent = payload.workbook;
   el("deviceNumber").textContent = payload.deviceNumber;
   el("analysisDate").textContent = payload.analysisDate;
+  const infoParts = [];
+  if (payload.workbook) infoParts.push(payload.workbook);
+  if (payload.deviceNumber) infoParts.push(`装置 ${payload.deviceNumber}`);
+  if (payload.analysisDate) infoParts.push(`解析日 ${payload.analysisDate}`);
+  el("changeFolderButton").title = infoParts.join(" / ");
   const pct = payload.total ? Math.floor((payload.completed / payload.total) * 100) : 0;
   el("progressText").textContent = `${payload.completed.toLocaleString()} / ${payload.total.toLocaleString()} 件確認済み (${pct}%)`;
   el("progressBar").style.width = payload.total ? `${payload.completed / payload.total * 100}%` : "0%";
@@ -517,9 +522,12 @@ async function openFolder() {
     updateSummary(payload);
     gridState.currentAnimal = null;
     gridState.currentPage = 0;
+    gridState.totalPages = 0;
+    gridState.totalImages = 0;
     gridState.checkedIndices.clear();
     closeGridPreview();
-    updateBulkButtonLabel();
+    updateGridNav();
+    updateGridSelectionUI();
     switchMode("single");
     renderRow(payload.row);
     el("setupPanel").classList.add("hidden");
@@ -756,10 +764,10 @@ document.addEventListener("keydown", (event) => {
   const singleVisible = !el("singleMode").classList.contains("hidden");
   const previewVisible = isGridPreviewOpen();
   const zoomOpen = el("zoomDialog").open;
-  if (event.ctrlKey && event.key.toLowerCase() === "s") {
+  if (singleVisible && event.ctrlKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     saveCurrent(false);
-  } else if (event.key === "Enter" && event.target.tagName !== "BUTTON") {
+  } else if (singleVisible && event.key === "Enter" && event.target.tagName !== "BUTTON") {
     event.preventDefault();
     saveCurrent(true);
   } else if (
@@ -774,22 +782,34 @@ document.addEventListener("keydown", (event) => {
     }
   } else if (event.key === "ArrowLeft" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
+      event.preventDefault();
       if (gridState.currentPage > 0) loadGrid(gridState.currentAnimal, gridState.currentPage - 1);
-    } else {
+    } else if (singleVisible) {
       moveRelative(-1);
     }
   } else if (event.key === "ArrowRight" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
+      event.preventDefault();
       if (gridState.currentPage < gridState.totalPages - 1) loadGrid(gridState.currentAnimal, gridState.currentPage + 1);
-    } else {
+    } else if (singleVisible) {
       moveRelative(1);
+    }
+  } else if (
+    event.key === " " &&
+    !inputFocused &&
+    !zoomOpen &&
+    previewVisible &&
+    !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing
+  ) {
+    event.preventDefault();
+    if (!event.repeat) {
+      toggleCurrentGridSelection();
     }
   } else if (event.key === "Escape" && zoomOpen) {
     el("zoomDialog").close();
   } else if (event.key === "Escape" && !el("gridMode").classList.contains("hidden")) {
     gridState.checkedIndices.clear();
-    document.querySelectorAll(".grid-card").forEach(c => c.classList.remove("checked"));
-    updateBulkButtonLabel();
+    updateGridSelectionUI();
   } else if (!inputFocused && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing && (zoomOpen || singleVisible || previewVisible)) {
     if (event.key === "+" || event.key === "=") {
       if (activeImageExists()) {
@@ -834,8 +854,8 @@ const gridState = {
   currentAnimal: null,
   currentPage: 0,
   totalPages: 0,
+  totalImages: 0,
   checkedIndices: new Set(),
-  gridRows: [],
   loading: false,
   previewRow: null,
   previewVariant: "inf",
@@ -903,17 +923,20 @@ async function loadAnimalSidebar() {
     renderAnimalSidebar(payload.gridAnimals);
     if (payload.gridAnimals.length === 0) {
       gridState.currentAnimal = null;
-      gridState.gridRows = [];
-      el("imageGrid").replaceChildren();
-      el("gridPagination").replaceChildren();
-      el("gridInfo").textContent = "";
+      gridState.currentPage = 0;
+      gridState.totalPages = 0;
+      gridState.totalImages = 0;
+      gridState.checkedIndices.clear();
       closeGridPreview();
+      updateGridNav();
+      updateGridSelectionUI();
       return;
     }
     const exists = payload.gridAnimals.some((item) => item.name === gridState.currentAnimal);
     if (!gridState.currentAnimal || !exists) {
       gridState.currentAnimal = payload.gridAnimals[0].name;
       gridState.currentPage = 0;
+      gridState.checkedIndices.clear();
     }
     highlightSidebarItem(gridState.currentAnimal);
     await loadGrid(gridState.currentAnimal, gridState.currentPage);
@@ -940,6 +963,7 @@ function renderAnimalSidebar(animals) {
 
     button.append(nameSpan, countSpan);
     button.addEventListener("click", () => {
+      if (animal.name === gridState.currentAnimal) return;
       gridState.currentAnimal = animal.name;
       gridState.currentPage = 0;
       gridState.checkedIndices.clear();
@@ -956,24 +980,10 @@ function highlightSidebarItem(animalName) {
   });
 }
 
-el("gridRows").addEventListener("change", () => {
-  el("imageGrid").style.setProperty('--grid-rows', el("gridRows").value);
-  if (gridState.currentAnimal) loadGrid(gridState.currentAnimal, 0);
-});
-el("gridCols").addEventListener("change", () => {
-  el("imageGrid").style.setProperty('--grid-cols', el("gridCols").value);
-  if (gridState.currentAnimal) loadGrid(gridState.currentAnimal, 0);
-});
 el("backToGridButton").addEventListener("click", () => {
   switchMode("grid");
   el("backToGridButton").classList.add("hidden");
 });
-
-function highlightPreviewCard(index) {
-  document.querySelectorAll(".grid-card").forEach((card) => {
-    card.classList.toggle("previewing", index !== null && parseInt(card.dataset.index) === index);
-  });
-}
 
 function renderGridPreview(row, options = {}) {
   if (!row) {
@@ -994,6 +1004,7 @@ function renderGridPreview(row, options = {}) {
 
   el("gridPreviewFileName").textContent = row.filename;
   el("gridPreviewFileName").title = useOrg ? (row.orgImagePath || row.filename) : (row.imagePath || row.filename);
+  el("gridPreviewCountBadge").textContent = `数: ${row.predictedCount ?? "?"}`;
   el("gridPreviewStatusBadge").textContent = STATUS_LABELS[row.status] || "未確認";
   el("gridPreviewStatusBadge").className = `badge status ${row.status || "pending"}`;
 
@@ -1009,9 +1020,8 @@ function renderGridPreview(row, options = {}) {
   }
 
   el("gridPreview").classList.remove("hidden");
-  el("gridMode").querySelector(".grid-main").classList.add("has-preview");
   updateGridPreviewOrgUI();
-  highlightPreviewCard(row.index);
+  updateGridSelectionUI();
   if (!options.preserveZoom) {
     resetZoom();
   }
@@ -1021,12 +1031,51 @@ function closeGridPreview() {
   gridState.previewRow = null;
   gridState.previewVariant = "inf";
   el("gridPreview").classList.add("hidden");
-  const gridMain = el("gridMode").querySelector(".grid-main");
-  if (gridMain) gridMain.classList.remove("has-preview");
   el("gridPreviewImage").removeAttribute("src");
-  highlightPreviewCard(null);
   updateGridPreviewOrgUI();
+  updateGridSelectionUI();
   resetZoom();
+}
+
+function updateGridNav() {
+  const total = gridState.totalPages;
+  const current = gridState.currentPage;
+  el("gridPageInfo").textContent = total > 0 ? `${current + 1} / ${total}` : "0 / 0";
+  el("gridPrevButton").disabled = total <= 0 || current <= 0;
+  el("gridNextButton").disabled = total <= 0 || current >= total - 1;
+}
+
+function updateGridSelectionUI() {
+  const count = gridState.checkedIndices.size;
+  const currentRow = gridState.previewRow;
+  const isSelected = Boolean(currentRow && gridState.checkedIndices.has(currentRow.index));
+
+  const checkbox = el("gridSelectCheckbox");
+  checkbox.disabled = !currentRow;
+  checkbox.checked = isSelected;
+  el("gridSelectToggle").classList.toggle("checked", isSelected);
+  el("gridPreview").classList.toggle("is-selected", isSelected);
+
+  el("gridInfo").textContent = gridState.currentAnimal
+    ? `${gridState.currentAnimal} の画像（${gridState.totalImages}枚）・選択 ${count}件`
+    : "";
+  el("bulkConfirmButton").textContent = count > 0
+    ? `選択を一括保存（${count}件）`
+    : "この画像を保存";
+  el("bulkHoldButton").textContent = count > 0
+    ? `選択を保留（${count}件）`
+    : "この画像を保留";
+}
+
+function toggleCurrentGridSelection() {
+  if (!gridState.previewRow) return;
+  const index = gridState.previewRow.index;
+  if (gridState.checkedIndices.has(index)) {
+    gridState.checkedIndices.delete(index);
+  } else {
+    gridState.checkedIndices.add(index);
+  }
+  updateGridSelectionUI();
 }
 
 async function loadGrid(animalName, page) {
@@ -1034,30 +1083,22 @@ async function loadGrid(animalName, page) {
   gridState.loading = true;
   showError(el("gridError"), "");
   try {
-    const perPage = parseInt(el("gridRows").value) * parseInt(el("gridCols").value);
-    const payload = await api(`/api/grid/${encodeURIComponent(animalName)}?page=${page}&per_page=${perPage}`);
+    const payload = await api(`/api/grid/${encodeURIComponent(animalName)}?page=${page}&per_page=1`);
     updateSummary(payload);
     gridState.currentAnimal = payload.animal;
     gridState.currentPage = payload.page;
-    gridState.totalPages = payload.totalPages;
-    gridState.gridRows = payload.rows;
-    gridState.checkedIndices.clear();
-    updateBulkButtonLabel();
+    gridState.totalPages = payload.totalImages > 0 ? payload.totalPages : 0;
+    gridState.totalImages = payload.totalImages;
 
-    el("gridInfo").textContent = `${payload.animal} の画像（${payload.totalImages}枚）`;
-    renderImageGrid(payload.rows);
-    renderPagination(payload.page, payload.totalPages);
-
-    const activePreview = gridState.previewRow
-      ? payload.rows.find((row) => row.index === gridState.previewRow.index)
-      : null;
-    if (activePreview) {
-      renderGridPreview(activePreview, { preserveZoom: true, keepVariant: true });
-    } else if (payload.rows.length > 0) {
-      renderGridPreview(payload.rows[0]);
+    const row = payload.rows[0] || null;
+    if (row) {
+      const sameRow = Boolean(gridState.previewRow && gridState.previewRow.index === row.index);
+      renderGridPreview(row, sameRow ? { preserveZoom: true, keepVariant: true } : {});
     } else {
       closeGridPreview();
     }
+    updateGridNav();
+    updateGridSelectionUI();
   } catch (error) {
     showError(el("gridError"), error.message);
   } finally {
@@ -1065,173 +1106,83 @@ async function loadGrid(animalName, page) {
   }
 }
 
-function renderImageGrid(rows) {
-  const container = el("imageGrid");
-  container.replaceChildren();
-
-  rows.forEach((row) => {
-    const card = document.createElement("div");
-    const isReviewed = row.status === "reviewed";
-    const isHold = row.status === "hold";
-    card.className = `grid-card${isReviewed ? " already-reviewed" : ""}${isHold ? " on-hold" : ""}`;
-    card.dataset.index = row.index;
-
-    // Image
-    if (row.imageExists) {
-      const img = document.createElement("img");
-      img.className = "grid-card-image";
-      img.alt = row.filename;
-      img.src = `/api/image/${row.index}`;
-      img.loading = "lazy";
-      card.append(img);
-    } else {
-      const placeholder = document.createElement("div");
-      placeholder.className = "grid-card-noimage";
-      placeholder.textContent = "画像なし";
-      card.append(placeholder);
-    }
-
-    // Checkbox (top-left): toggle selection only
-    const checkbox = document.createElement("div");
-    checkbox.className = "grid-card-checkbox";
-    checkbox.innerHTML = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-    checkbox.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleCardCheck(card, row.index);
-    });
-    checkbox.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-    });
-    card.append(checkbox);
-
-    // Badge
-    if (isReviewed) {
-      const badge = document.createElement("span");
-      badge.className = "grid-card-badge reviewed-badge";
-      badge.textContent = "確認済み";
-      card.append(badge);
-    } else if (isHold) {
-      const badge = document.createElement("span");
-      badge.className = "grid-card-badge hold-badge";
-      badge.textContent = "保留";
-      card.append(badge);
-    }
-
-    // Info bar
-    const info = document.createElement("div");
-    info.className = "grid-card-info";
-    const animalSpan = document.createElement("span");
-    animalSpan.className = "grid-card-animal";
-    animalSpan.textContent = row.predictedAnimal || "（空欄）";
-    animalSpan.title = row.predictedAnimal || "（空欄）";
-    const countSpan = document.createElement("span");
-    countSpan.className = "grid-card-count";
-    countSpan.textContent = `数: ${row.predictedCount ?? "?"}`;
-    info.append(animalSpan, countSpan);
-    card.append(info);
-
-    // Single click on card body = preview image
-    card.addEventListener("click", (e) => {
-      if (gridState.isDragging) return; // Ignore clicks if dragging
-      if (e.detail >= 2) return; // Ignore double-click
-      renderGridPreview(row);
-    });
-
-    // Double click = zoom
-    card.addEventListener("dblclick", () => {
-      switchMode("single");
-      el("backToGridButton").classList.remove("hidden");
-      moveTo(row.index);
-    });
-
-    container.append(card);
-  });
-}
-
-function toggleCardCheck(card, index) {
-  if (gridState.checkedIndices.has(index)) {
-    gridState.checkedIndices.delete(index);
-    card.classList.remove("checked");
-  } else {
-    gridState.checkedIndices.add(index);
-    card.classList.add("checked");
+el("gridPrevButton").addEventListener("click", () => {
+  if (gridState.currentAnimal && gridState.currentPage > 0) {
+    loadGrid(gridState.currentAnimal, gridState.currentPage - 1);
   }
-  updateBulkButtonLabel();
-}
+});
 
-function updateBulkButtonLabel() {
-  const count = gridState.checkedIndices.size;
-  el("bulkConfirmButton").textContent = count > 0
-    ? `チェック済みを一括保存（${count}件）`
-    : "チェック済みを一括保存";
-}
+el("gridNextButton").addEventListener("click", () => {
+  if (gridState.currentAnimal && gridState.currentPage < gridState.totalPages - 1) {
+    loadGrid(gridState.currentAnimal, gridState.currentPage + 1);
+  }
+});
 
-function renderPagination(currentPage, totalPages) {
-  const container = el("gridPagination");
-  container.replaceChildren();
-  if (totalPages <= 1) return;
+el("gridSelectCheckbox").addEventListener("change", (event) => {
+  if (!gridState.previewRow) {
+    event.currentTarget.checked = false;
+    return;
+  }
+  if (event.currentTarget.checked) {
+    gridState.checkedIndices.add(gridState.previewRow.index);
+  } else {
+    gridState.checkedIndices.delete(gridState.previewRow.index);
+  }
+  updateGridSelectionUI();
+});
 
-  const prevBtn = document.createElement("button");
-  prevBtn.type = "button";
-  prevBtn.className = "page-btn";
-  prevBtn.textContent = "← 前";
-  prevBtn.disabled = currentPage === 0;
-  prevBtn.addEventListener("click", () => loadGrid(gridState.currentAnimal, currentPage - 1));
-  container.append(prevBtn);
-
-  const infoSpan = document.createElement("span");
-  infoSpan.className = "page-info";
-  infoSpan.textContent = `${currentPage + 1} / ${totalPages}`;
-  container.append(infoSpan);
-
-  const nextBtn = document.createElement("button");
-  nextBtn.type = "button";
-  nextBtn.className = "page-btn";
-  nextBtn.textContent = "次 →";
-  nextBtn.disabled = currentPage >= totalPages - 1;
-  nextBtn.addEventListener("click", () => loadGrid(gridState.currentAnimal, currentPage + 1));
-  container.append(nextBtn);
-}
+el("gridSelectCheckbox").addEventListener("click", (event) => {
+  if (event.detail > 0) event.currentTarget.blur();
+});
 
 // Select all / Deselect all
-el("selectAllButton").addEventListener("click", () => {
-  document.querySelectorAll(".grid-card").forEach((card) => {
-    const index = parseInt(card.dataset.index);
-    if (!gridState.checkedIndices.has(index)) {
-      gridState.checkedIndices.add(index);
-      card.classList.add("checked");
+el("selectAllButton").addEventListener("click", async () => {
+  if (!gridState.currentAnimal || gridState.loading) return;
+  gridState.loading = true;
+  showError(el("gridError"), "");
+  try {
+    const animal = gridState.currentAnimal;
+    const payload = await api(`/api/grid/${encodeURIComponent(animal)}?page=0&per_page=100000`);
+    if (payload.animal === gridState.currentAnimal) {
+      payload.rows.forEach((row) => gridState.checkedIndices.add(row.index));
+      updateGridSelectionUI();
     }
-  });
-  updateBulkButtonLabel();
+  } catch (error) {
+    showError(el("gridError"), error.message);
+  } finally {
+    gridState.loading = false;
+  }
 });
 
 el("deselectAllButton").addEventListener("click", () => {
   gridState.checkedIndices.clear();
-  document.querySelectorAll(".grid-card").forEach((card) => {
-    card.classList.remove("checked");
-  });
-  updateBulkButtonLabel();
+  updateGridSelectionUI();
 });
 
-// Bulk confirm
+// Bulk / Single confirm in grid mode
 el("bulkConfirmButton").addEventListener("click", async () => {
-  if (gridState.checkedIndices.size === 0) {
-    showError(el("gridError"), "確認する画像を選択してください。");
+  if (gridState.loading || state.loading) return;
+  const isSingleAction = gridState.checkedIndices.size === 0;
+  if (isSingleAction && !gridState.previewRow) {
+    showError(el("gridError"), "確認する画像がありません。");
     return;
   }
+  const indices = isSingleAction ? [gridState.previewRow.index] : [...gridState.checkedIndices];
   showError(el("gridError"), "");
   el("gridStatus").textContent = "保存中…";
 
-  const bodyData = { indices: [...gridState.checkedIndices] };
+  const bodyData = { indices };
   const bulkAnimal = el("bulkAnimalSelect").value;
   const bulkCount = el("bulkCountInput").value;
-  
+
   if (bulkAnimal !== "") {
     bodyData.animal = bulkAnimal;
     bodyData.count = bulkCount;
   }
 
   const wasComplete = isAllCompleted(state);
+  el("bulkConfirmButton").disabled = true;
+  el("bulkHoldButton").disabled = true;
   try {
     const payload = await api("/api/confirm", {
       method: "POST",
@@ -1240,6 +1191,9 @@ el("bulkConfirmButton").addEventListener("click", async () => {
     updateSummary(payload);
     el("gridStatus").textContent = `${payload.confirmed}件をExcelへ保存しました。`;
     gridState.checkedIndices.clear();
+    if (isSingleAction && gridState.currentPage < gridState.totalPages - 1) {
+      gridState.currentPage += 1;
+    }
     await loadAnimalSidebar();
     if (!wasComplete && isAllCompleted(payload)) {
       openFinalizeDialog();
@@ -1247,129 +1201,46 @@ el("bulkConfirmButton").addEventListener("click", async () => {
   } catch (error) {
     el("gridStatus").textContent = "";
     showError(el("gridError"), error.message);
+  } finally {
+    el("bulkConfirmButton").disabled = state.loading;
+    el("bulkHoldButton").disabled = state.loading;
   }
 });
 
 el("bulkHoldButton").addEventListener("click", async () => {
-  if (gridState.checkedIndices.size === 0) {
-    showError(el("gridError"), "保留にする画像を選択してください。");
+  if (gridState.loading || state.loading) return;
+  const isSingleAction = gridState.checkedIndices.size === 0;
+  if (isSingleAction && !gridState.previewRow) {
+    showError(el("gridError"), "保留にする画像がありません。");
     return;
   }
+  const indices = isSingleAction ? [gridState.previewRow.index] : [...gridState.checkedIndices];
   showError(el("gridError"), "");
   el("gridStatus").textContent = "保存中…";
 
+  el("bulkConfirmButton").disabled = true;
+  el("bulkHoldButton").disabled = true;
   try {
     const payload = await api("/api/hold", {
       method: "POST",
-      body: JSON.stringify({ indices: [...gridState.checkedIndices] }),
+      body: JSON.stringify({ indices }),
     });
     updateSummary(payload);
     el("gridStatus").textContent = `${payload.confirmed}件を保留にしました。`;
     gridState.checkedIndices.clear();
+    if (isSingleAction && gridState.currentPage < gridState.totalPages - 1) {
+      gridState.currentPage += 1;
+    }
     await loadAnimalSidebar();
   } catch (error) {
     el("gridStatus").textContent = "";
     showError(el("gridError"), error.message);
+  } finally {
+    el("bulkConfirmButton").disabled = state.loading;
+    el("bulkHoldButton").disabled = state.loading;
   }
 });
 
-// Drag to select
-gridState.selectionBox = null;
-gridState.dragStartX = 0;
-gridState.dragStartY = 0;
-gridState.isSelecting = false;
-gridState.isDragging = false;
-gridState.initialCheckedState = new Map();
-
-el("imageGrid").addEventListener("pointerdown", (e) => {
-  if (e.target.closest(".grid-card-checkbox") || e.button !== 0) return;
-
-  gridState.isSelecting = true;
-  gridState.isDragging = false;
-  gridState.dragStartX = e.pageX;
-  gridState.dragStartY = e.pageY;
-  
-  gridState.initialCheckedState.clear();
-  document.querySelectorAll(".grid-card").forEach(card => {
-    gridState.initialCheckedState.set(parseInt(card.dataset.index), gridState.checkedIndices.has(parseInt(card.dataset.index)));
-  });
-  
-  if (!gridState.selectionBox) {
-    gridState.selectionBox = document.createElement("div");
-    gridState.selectionBox.className = "selection-box";
-    document.body.appendChild(gridState.selectionBox);
-  }
-  
-  gridState.selectionBox.style.left = `${gridState.dragStartX}px`;
-  gridState.selectionBox.style.top = `${gridState.dragStartY}px`;
-  gridState.selectionBox.style.width = "0px";
-  gridState.selectionBox.style.height = "0px";
-  gridState.selectionBox.classList.remove("hidden");
-  
-  e.preventDefault();
-});
-
-document.addEventListener("pointermove", (e) => {
-  if (!gridState.isSelecting || !gridState.selectionBox) return;
-
-  if (Math.abs(e.pageX - gridState.dragStartX) > 4 || Math.abs(e.pageY - gridState.dragStartY) > 4) {
-    gridState.isDragging = true;
-  }
-  if (!gridState.isDragging) return;
-
-  const currentX = e.pageX;
-  const currentY = e.pageY;
-  
-  const left = Math.min(gridState.dragStartX, currentX);
-  const top = Math.min(gridState.dragStartY, currentY);
-  const width = Math.abs(currentX - gridState.dragStartX);
-  const height = Math.abs(currentY - gridState.dragStartY);
-  
-  gridState.selectionBox.style.left = `${left}px`;
-  gridState.selectionBox.style.top = `${top}px`;
-  gridState.selectionBox.style.width = `${width}px`;
-  gridState.selectionBox.style.height = `${height}px`;
-
-  const boxRect = gridState.selectionBox.getBoundingClientRect();
-  
-  document.querySelectorAll(".grid-card").forEach((card) => {
-    const cardRect = card.getBoundingClientRect();
-    const isIntersecting = !(
-      boxRect.right < cardRect.left ||
-      boxRect.left > cardRect.right ||
-      boxRect.bottom < cardRect.top ||
-      boxRect.top > cardRect.bottom
-    );
-    
-    const index = parseInt(card.dataset.index);
-    const initialState = gridState.initialCheckedState.get(index) || false;
-    
-    if (isIntersecting) {
-      card.classList.add("selecting");
-      card.classList.toggle("checked", !initialState);
-    } else {
-      card.classList.remove("selecting");
-      card.classList.toggle("checked", initialState);
-    }
-  });
-});
-
-document.addEventListener("pointerup", () => {
-  if (gridState.isSelecting) {
-    gridState.isSelecting = false;
-    if (gridState.selectionBox) gridState.selectionBox.classList.add("hidden");
-    
-    // Apply checked state to all cards
-    gridState.checkedIndices.clear();
-    document.querySelectorAll(".grid-card").forEach(card => {
-      if (card.classList.contains("checked")) {
-        gridState.checkedIndices.add(parseInt(card.dataset.index));
-      }
-      card.classList.remove("selecting");
-    });
-    
-    updateBulkButtonLabel();
-    setTimeout(() => { gridState.isDragging = false; }, 0);
-  }
-});
+updateGridNav();
+updateGridSelectionUI();
 
