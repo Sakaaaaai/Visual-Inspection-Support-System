@@ -798,6 +798,27 @@ class WorkbookTests(unittest.TestCase):
                 first_max_row = ws_res.max_row
                 wb_res.close()
 
+                # result.xlsx 側の書き込み失敗（Excel で開いている等）では _all.xlsx も元に戻る
+                all_path = batch / "result_003001_260721_all.xlsx"
+                all_before = all_path.read_bytes()
+                ws_mem = book.sheet
+                ws_mem.cell(dev_row + 2, 3).value = 99  # 書き戻されるかを見る目印
+                import animal_assistant.workbook as wb_module
+                orig_write = wb_module._write_workbook_atomic
+                def fail_on_summary(workbook, path):
+                    if path.name == "result_003001_260721.xlsx":
+                        raise PermissionError(13, "locked")
+                    orig_write(workbook, path)
+                wb_module._write_workbook_atomic = fail_on_summary
+                try:
+                    with self.assertRaises(PermissionError):
+                        book.finalize_summaries()
+                finally:
+                    wb_module._write_workbook_atomic = orig_write
+                self.assertEqual(ws_mem.cell(dev_row + 2, 3).value, 99)
+                self.assertEqual(all_path.read_bytes(), all_before)
+                ws_mem.cell(dev_row + 2, 3).value = 3
+
                 # 2nd finalize must not duplicate 検出（サーバー） or accumulate values
                 second = book.finalize_summaries()
                 self.assertEqual(second["writtenFiles"], first["writtenFiles"])

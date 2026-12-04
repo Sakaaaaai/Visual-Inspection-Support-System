@@ -966,17 +966,24 @@ class AnimalWorkbook:
             }
 
             if summary_wb is not None and summary_sheet is not None and summary_path is not None and summary_device_row is not None:
-                summary_device_written = _write_summary_table(
-                    summary_sheet, summary_device_row, counts["device"], mode="summary"
-                )
-                summary_server_row = _ensure_server_table_in_summary_sheet(
-                    summary_sheet, summary_device_row
-                )
-                summary_server_written = _write_summary_table(
-                    summary_sheet, summary_server_row, counts["server"], mode="summary"
-                )
-                summary_backup = _create_timestamped_backup(summary_path)
-                _write_workbook_atomic(summary_wb, summary_path)
+                try:
+                    summary_device_written = _write_summary_table(
+                        summary_sheet, summary_device_row, counts["device"], mode="summary"
+                    )
+                    summary_server_row = _ensure_server_table_in_summary_sheet(
+                        summary_sheet, summary_device_row
+                    )
+                    summary_server_written = _write_summary_table(
+                        summary_sheet, summary_server_row, counts["server"], mode="summary"
+                    )
+                    summary_backup = _create_timestamped_backup(summary_path)
+                    _write_workbook_atomic(summary_wb, summary_path)
+                except Exception:
+                    # 集計ファイルだけ書けなかったとき（Excel で開いている等）、_all.xlsx も元に戻して片方だけ確定済みの状態を残さない
+                    for r, c, old_val in snapshot:
+                        self.sheet.cell(r, c).value = old_val
+                    shutil.copy2(all_backup, self.path)
+                    raise
                 written_files.append(summary_path.name)
                 backups.append(str(summary_backup))
                 written_tables[summary_path.name] = {
