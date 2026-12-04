@@ -38,10 +38,10 @@
 
     <section id="reviewPanel" class="review-shell hidden">
       <div class="session-strip">
-        <div><span class="label">対象</span><strong id="workbookName"></strong></div>
-        <div><span class="label">装置番号</span><strong id="deviceNumber"></strong></div>
-        <div><span class="label">解析日</span><strong id="analysisDate"></strong></div>
-        
+        <div class="hidden"><span class="label">対象</span><strong id="workbookName"></strong></div>
+        <div class="hidden"><span class="label">装置番号</span><strong id="deviceNumber"></strong></div>
+        <div class="hidden"><span class="label">解析日</span><strong id="analysisDate"></strong></div>
+
         <div class="mode-tabs">
           <button id="tabSingle" class="mode-tab active" type="button">1枚ずつ確認</button>
           <button id="tabGrid" class="mode-tab" type="button">動物別一覧</button>
@@ -154,8 +154,14 @@
           <p id="gridError" class="error-message hidden"></p>
           <section id="gridPreview" class="grid-preview hidden">
             <div class="image-toolbar grid-preview-toolbar">
+              <label id="gridSelectToggle" class="grid-select-toggle" title="この画像を選択 / 解除（Space キー）">
+                <input id="gridSelectCheckbox" type="checkbox">
+                <span>選択</span>
+                <kbd>Space</kbd>
+              </label>
               <div class="toolbar-badges">
                 <strong id="gridPreviewFileName" class="grid-preview-filename"></strong>
+                <span id="gridPreviewCountBadge" class="badge"></span>
                 <span id="gridPreviewStatusBadge" class="badge status">未確認</span>
                 <span id="gridPreviewOrgBadge" class="badge variant-org hidden">元画像(枠なし)</span>
               </div>
@@ -184,9 +190,12 @@
                 <span id="gridPreviewErrorText"></span>
               </div>
             </div>
+            <div id="gridNav" class="grid-nav">
+              <button id="gridPrevButton" class="grid-nav-btn" type="button" disabled>← 前</button>
+              <span id="gridPageInfo" class="grid-nav-info">0 / 0</span>
+              <button id="gridNextButton" class="grid-nav-btn" type="button" disabled>次 →</button>
+            </div>
           </section>
-          <div id="imageGrid" class="image-grid"></div>
-          <div id="gridPagination" class="grid-pagination"></div>
         </div>
         <aside class="input-card">
           <p class="section-label">一括目視結果</p>
@@ -200,8 +209,8 @@
 
           <p id="gridStatus" class="save-status" aria-live="polite"></p>
 
-          <button id="bulkConfirmButton" class="button primary full" type="button" style="margin-top: 10px;">保存</button>
-          <button id="bulkHoldButton" class="button hold full" type="button" style="margin-top: 6px;">保留</button>
+          <button id="bulkConfirmButton" class="button primary full" type="button" style="margin-top: 10px;">この画像を保存</button>
+          <button id="bulkHoldButton" class="button hold full" type="button" style="margin-top: 6px;">この画像を保留</button>
 
           <div class="divider"></div>
 
@@ -209,25 +218,6 @@
           <div class="grid-actions" style="flex-wrap: wrap; gap: 6px;">
             <button id="selectAllButton" class="button secondary" type="button">全て選択</button>
             <button id="deselectAllButton" class="button secondary" type="button">選択解除</button>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; margin-top: 8px;">
-            <label style="font-size: 11px;">縦:</label>
-            <select id="gridRows" style="padding: 2px 4px; border-radius: 4px; border: 1px solid var(--line);">
-              <option value="2">2</option>
-              <option value="3" selected>3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-            </select>
-            <label style="font-size: 11px; margin-left: 5px;">横:</label>
-            <select id="gridCols" style="padding: 2px 4px; border-radius: 4px; border: 1px solid var(--line);">
-              <option value="3">3</option>
-              <option value="4" selected>4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-              <option value="7">7</option>
-              <option value="8">8</option>
-            </select>
           </div>
         </aside>
       </div>
