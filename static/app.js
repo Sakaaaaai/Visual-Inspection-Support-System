@@ -236,9 +236,6 @@ function renderRow(row, options = {}) {
   el("reviewBadge").className = `badge status ${row.status || "pending"}`;
   el("fileName").textContent = row.filename;
   el("imagePath").textContent = row.imagePath || row.pathError || "画像パスを生成できません";
-  el("predictedAnimal").textContent = row.predictedAnimal || "（空欄）";
-  el("predictedCount").textContent = row.predictedCount ?? "（空欄）";
-  el("deviceValue").textContent = row.device || "（空欄）";
   el("animalSelect").value = row.selectedAnimal;
   el("countInput").value = row.manualCount ?? "";
   updateCountState();
@@ -476,8 +473,8 @@ function isTextInputFocused(target) {
   return !["number", "range", "checkbox", "radio", "button", "submit", "reset"].includes(type);
 }
 
-function selectAnimalOption(animal) {
-  const select = el("animalSelect");
+function selectAnimalOption(animal, selectId = "animalSelect") {
+  const select = el(selectId);
   if (!Array.from(select.options).some((opt) => opt.value === animal)) return false;
   select.value = animal;
   select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -781,15 +778,18 @@ document.addEventListener("keydown", (event) => {
   } else if (singleVisible && event.key === "Enter" && event.target.tagName !== "BUTTON") {
     event.preventDefault();
     saveCurrent(true);
+  } else if (previewVisible && !zoomOpen && event.key === "Enter" && event.target.tagName !== "BUTTON") {
+    event.preventDefault();
+    if (!event.repeat) el("bulkConfirmButton").click();
   } else if (
-    singleVisible &&
+    (singleVisible || previewVisible) &&
     !textInputFocused &&
     !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing &&
     (event.key === "/" || event.key === "?" || event.key.toLowerCase() === "x")
   ) {
     event.preventDefault();
     if (!event.repeat) {
-      selectAnimalOption(event.key.toLowerCase() === "x" ? "いない" : "?");
+      selectAnimalOption(event.key.toLowerCase() === "x" ? "いない" : "?", singleVisible ? "animalSelect" : "bulkAnimalSelect");
     }
   } else if (event.key === "ArrowLeft" && !inputFocused) {
     if (!el("gridMode").classList.contains("hidden") && gridState.currentAnimal) {
