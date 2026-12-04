@@ -408,11 +408,21 @@ function resetZoom() {
   applyZoom();
 }
 
-function changeZoom(amount) {
+// anchor = { img, clientX, clientY }: keep the image point under the cursor fixed while zooming.
+function changeZoom(amount, anchor = null) {
+  const oldScale = state.zoomScale;
   state.zoomScale = Math.max(1, Math.min(6, state.zoomScale + amount));
   if (state.zoomScale === 1) {
     state.zoomX = 0;
     state.zoomY = 0;
+  } else if (anchor?.img && state.zoomScale !== oldScale) {
+    const rect = anchor.img.getBoundingClientRect();
+    // Scaling is around the box center, so the transformed rect center = layout center + translate.
+    const mx = anchor.clientX - (rect.left + rect.width / 2 - state.zoomX);
+    const my = anchor.clientY - (rect.top + rect.height / 2 - state.zoomY);
+    const ratio = state.zoomScale / oldScale;
+    state.zoomX = mx - ratio * (mx - state.zoomX);
+    state.zoomY = my - ratio * (my - state.zoomY);
   }
   applyZoom();
 }
@@ -421,12 +431,13 @@ function bindZoomViewport(viewport, { toggleOnDblClick = false, canZoom = () => 
   viewport.addEventListener("wheel", (event) => {
     if (!canZoom()) return;
     event.preventDefault();
-    changeZoom(event.deltaY < 0 ? 0.5 : -0.5);
+    const img = viewport.querySelector("img");
+    changeZoom(event.deltaY < 0 ? 0.5 : -0.5, { img, clientX: event.clientX, clientY: event.clientY });
   }, { passive: false });
 
-  viewport.addEventListener("dblclick", () => {
+  viewport.addEventListener("dblclick", (event) => {
     if (!canZoom()) return;
-    if (toggleOnDblClick && state.zoomScale === 1) changeZoom(1);
+    if (toggleOnDblClick && state.zoomScale === 1) changeZoom(1, { img: viewport.querySelector("img"), clientX: event.clientX, clientY: event.clientY });
     else resetZoom();
   });
 
