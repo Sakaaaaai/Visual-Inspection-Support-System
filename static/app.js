@@ -517,7 +517,7 @@ async function openFolder() {
     select.innerHTML = "";
     payload.animals.forEach((animal) => select.add(new Option(animal, animal)));
     const bulkSelect = el("bulkAnimalSelect");
-    bulkSelect.innerHTML = '<option value="">(AI予測のまま)</option>';
+    bulkSelect.innerHTML = '<option value="">(AI予測なし)</option>';
     payload.animals.forEach((animal) => bulkSelect.add(new Option(animal, animal)));
     updateSummary(payload);
     gridState.currentAnimal = null;
@@ -710,9 +710,20 @@ function updateBulkCountState() {
   if (absent) el("bulkCountInput").value = "";
   el("bulkCountHint").textContent = absent
     ? "「いない」のため、目視による数は空欄で保存されます。"
-    : "空欄の場合はAI予測の数が保存されます。";
+    : "AIの予測を表示しています。変えた場合だけ、その値で保存されます。";
 }
-el("bulkAnimalSelect").addEventListener("change", updateBulkCountState);
+el("bulkAnimalSelect").addEventListener("change", () => { gridState.formDirty = true; updateBulkCountState(); });
+el("bulkCountInput").addEventListener("input", () => { gridState.formDirty = true; });
+
+// Show the AI prediction of the displayed image in the grid form; edits apply only when made.
+function fillBulkFormFromRow(row) {
+  const select = el("bulkAnimalSelect");
+  const known = [...select.options].some((option) => option.value === row.predictedAnimal);
+  select.value = known ? row.predictedAnimal : "";
+  el("bulkCountInput").value = row.predictedAnimal === "いない" ? "" : (row.predictedCount ?? "");
+  updateBulkCountState();
+  gridState.formDirty = false;
+}
 
 el("saveNextButton").addEventListener("click", () => saveCurrent(true));
 el("holdButton").addEventListener("click", () => holdCurrent(true));
@@ -990,6 +1001,7 @@ function renderGridPreview(row, options = {}) {
     closeGridPreview();
     return;
   }
+  if (gridState.previewRow?.index !== row.index) fillBulkFormFromRow(row);
   gridState.previewRow = row;
   if (!options.keepVariant) {
     gridState.previewVariant = "inf";
@@ -1175,7 +1187,7 @@ el("bulkConfirmButton").addEventListener("click", async () => {
   const bulkAnimal = el("bulkAnimalSelect").value;
   const bulkCount = el("bulkCountInput").value;
 
-  if (bulkAnimal !== "") {
+  if (gridState.formDirty && bulkAnimal !== "") {
     bodyData.animal = bulkAnimal;
     bodyData.count = bulkCount;
   }
