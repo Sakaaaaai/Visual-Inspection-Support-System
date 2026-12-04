@@ -1068,9 +1068,6 @@ function updateGridSelectionUI() {
   el("gridSelectToggle").classList.toggle("checked", isSelected);
   el("gridPreview").classList.toggle("is-selected", isSelected);
 
-  el("gridInfo").textContent = gridState.currentAnimal
-    ? `${gridState.currentAnimal} の画像（${gridState.totalImages}枚）・選択 ${count}件`
-    : "";
   el("bulkConfirmButton").textContent = count > 0
     ? `選択を一括保存（${count}件）`
     : "この画像を保存";
@@ -1145,30 +1142,6 @@ el("gridSelectCheckbox").addEventListener("change", (event) => {
 
 el("gridSelectCheckbox").addEventListener("click", (event) => {
   if (event.detail > 0) event.currentTarget.blur();
-});
-
-// Select all / Deselect all
-el("selectAllButton").addEventListener("click", async () => {
-  if (!gridState.currentAnimal || gridState.loading) return;
-  gridState.loading = true;
-  showError(el("gridError"), "");
-  try {
-    const animal = gridState.currentAnimal;
-    const payload = await api(`/api/grid/${encodeURIComponent(animal)}?page=0&per_page=100000`);
-    if (payload.animal === gridState.currentAnimal) {
-      payload.rows.forEach((row) => gridState.checkedIndices.add(row.index));
-      updateGridSelectionUI();
-    }
-  } catch (error) {
-    showError(el("gridError"), error.message);
-  } finally {
-    gridState.loading = false;
-  }
-});
-
-el("deselectAllButton").addEventListener("click", () => {
-  gridState.checkedIndices.clear();
-  updateGridSelectionUI();
 });
 
 // Bulk / Single confirm in grid mode
