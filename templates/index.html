@@ -102,15 +102,6 @@
         </section>
 
         <aside class="input-card">
-          <p class="section-label">AI解析結果</p>
-          <div class="prediction-grid">
-            <div><span>動物名</span><strong id="predictedAnimal"></strong></div>
-            <div><span>数</span><strong id="predictedCount"></strong></div>
-            <div><span>デバイス</span><strong id="deviceValue"></strong></div>
-          </div>
-
-          <div class="divider"></div>
-
           <p class="section-label">目視結果</p>
           <div class="field-label-row">
             <label class="field-label" for="animalSelect">動物名</label>
@@ -136,9 +127,23 @@
             <button id="previousButton" class="button secondary" type="button">← 前へ</button>
             <button id="nextButton" class="button secondary" type="button">次へ →</button>
           </div>
-          <button id="nextIncompleteButton" class="button ghost full" type="button">次の未入力へ</button>
-          <button id="nextHoldButton" class="button ghost full" type="button" style="margin-top: 8px;">次の保留へ</button>
+          <div class="navigation-row">
+            <button id="nextIncompleteButton" class="button ghost" type="button">次の未入力へ</button>
+            <button id="nextHoldButton" class="button ghost" type="button">次の保留へ</button>
+          </div>
           <button id="backToGridButton" class="button secondary full hidden" type="button" style="margin-top: 8px;">一覧に戻る</button>
+
+          <div class="divider"></div>
+          <p class="section-label">キー操作</p>
+          <dl class="key-guide">
+            <dt><kbd>← / →</kbd></dt><dd>画像の切り替え</dd>
+            <dt><kbd>/</kbd></dt><dd>動物名を ?</dd>
+            <dt><kbd>X</kbd></dt><dd>動物名を いない</dd>
+            <dt><kbd>Enter</kbd></dt><dd>保存して次へ</dd>
+            <dt><kbd>O</kbd></dt><dd>元画像（枠なし）</dd>
+            <dt><kbd>[ / ]</kbd></dt><dd>明るさ</dd>
+            <dt><kbd>+ / − / 0</kbd></dt><dd>ズーム</dd>
+          </dl>
         </aside>
       </div>
 
@@ -198,8 +203,14 @@
           </section>
         </div>
         <aside class="input-card">
-          <p class="section-label">一括目視結果</p>
-          <label class="field-label" for="bulkAnimalSelect">動物名</label>
+          <p class="section-label">目視結果</p>
+          <div class="field-label-row">
+            <label class="field-label" for="bulkAnimalSelect">動物名</label>
+            <span class="shortcut-hints" aria-label="ショートカットキー">
+              <span class="shortcut-chip"><kbd>/</kbd> = ?</span>
+              <span class="shortcut-chip"><kbd>X</kbd> = いない</span>
+            </span>
+          </div>
           <select id="bulkAnimalSelect"></select>
           <p class="field-hint">予測と同じ場合、Excelの目視動物名は空欄で保存されます。</p>
 
@@ -211,6 +222,20 @@
 
           <button id="bulkConfirmButton" class="button primary full" type="button" style="margin-top: 10px;">この画像を保存</button>
           <button id="bulkHoldButton" class="button hold full" type="button" style="margin-top: 6px;">この画像を保留</button>
+
+          <div class="divider"></div>
+          <p class="section-label">キー操作</p>
+          <dl class="key-guide">
+            <dt><kbd>← / →</kbd></dt><dd>画像の切り替え</dd>
+            <dt><kbd>/</kbd></dt><dd>動物名を ?</dd>
+            <dt><kbd>X</kbd></dt><dd>動物名を いない</dd>
+            <dt><kbd>Enter</kbd></dt><dd>保存して次へ</dd>
+            <dt><kbd>Space</kbd></dt><dd>この画像を選択</dd>
+            <dt><kbd>Esc</kbd></dt><dd>選択をすべて解除</dd>
+            <dt><kbd>O</kbd></dt><dd>元画像（枠なし）</dd>
+            <dt><kbd>[ / ]</kbd></dt><dd>明るさ</dd>
+            <dt><kbd>+ / − / 0</kbd></dt><dd>ズーム</dd>
+          </dl>
         </aside>
       </div>
     </section>
